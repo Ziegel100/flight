@@ -120,3 +120,38 @@ test('Allianzen: Beitritt, Gründung, Einladung, Nachrüsten alter Stände', () 
   const old = JSON.parse(JSON.stringify(S)); old.rivals = old.rivals.slice(0, 5); delete old.alliance; delete old.gone; const L = Sim.load(old); assert.equal(L.rivals.length, 15); assert.ok(L.rivals.every(r => r.routes.length));
   Sim.step(S, 10 * Sim.DAY); assert.ok(S.days.at(-1).admin > 0);
 });
+
+test('Umsteiger: Zubringer füllen die Langstrecke, nur mit Station, nicht bei Direktflug', () => {
+  const S = fresh(); S.cash = 1e9; Sim.openRoute(S, 'FRA', 'JFK');
+  const alone = Sim.demand(S, 'FRA', 'JFK'); assert.ok(Sim.transfers(S, 'FRA', 'JFK') < 1);
+  for (const b of ['MAD', 'IST', 'CPH', 'ATH', 'WAW', 'VIE']) Sim.openRoute(S, 'FRA', b);
+  const fed = Sim.demand(S, 'FRA', 'JFK'), direct = Sim.demand(S, 'FRA', 'JFK', [1, 1, 1], { direct: true });
+  assert.ok(fed[0] > alone[0] * 1.15 && fed[0] < alone[0] * 2); assert.ok(Math.abs(direct[0] - alone[0]) < alone[0] * 0.2);
+  assert.ok(Sim.transfers(S, 'FRA', 'MAD') > 0); // MAD–CPH, MAD–WAW über FRA
+  const t1 = Sim.transfers(S, 'FRA', 'JFK'); S.stations.FRA = 3; assert.ok(Sim.transfers(S, 'FRA', 'JFK') > t1 * 1.5); S.stations.FRA = 1;
+  Sim.openRoute(S, 'MAD', 'JFK'); assert.ok(Sim.transfers(S, 'FRA', 'JFK') < t1); // MAD-Gäste fliegen jetzt direkt
+  delete S.stations.FRA; assert.equal(Sim.transfers(S, 'FRA', 'JFK'), 0);
+  for (const r of S.routes) assert.ok(Math.abs(Sim.transfers(S, r.a, r.b) - Sim.transfers(S, r.b, r.a)) < 1e-9);
+});
+test('Konkurrenzdruck je Klasse hängt vom Stil der Airline ab', () => {
+  const S = fresh(); S.rivals.forEach(r => { r.routes = []; });
+  const free = Sim.demand(S, 'FRA', 'LHR'); S.rivals[0].routes = [['FRA', 'LHR']];
+  S.rivals[0].style = 'Billig'; const cheap = Sim.demand(S, 'FRA', 'LHR'); S.rivals[0].style = 'Premium'; const prem = Sim.demand(S, 'FRA', 'LHR');
+  assert.ok(cheap[0] < prem[0] && cheap[1] > prem[1]); assert.ok(cheap[0] < free[0] && prem[1] < free[1]);
+  assert.deepEqual(Sim.pressure(S, 'FRA', 'LHR'), [0.8, 1.3, 1.5]); assert.equal(Sim.rivalsOn(S, 'FRA', 'LHR').length, 1);
+  S.partners.push(S.rivals[0].name); assert.deepEqual(Sim.pressure(S, 'FRA', 'LHR'), [0, 0, 0]);
+});
+test('Wochentage: Freitag voll, Sonntag ohne Geschäftsreisende, Wochenmittel 1', () => {
+  const f = Array.from({ length: 7 }, (_, d) => Sim.weekday(d * Sim.DAY).f), sun = Sim.weekday(4 * Sim.DAY); // 1.1.2026 ist ein Donnerstag
+  assert.equal(sun.name, 'Montag'); assert.equal(Sim.weekday(0).name, 'Donnerstag');
+  for (const c of [0, 1]) assert.ok(Math.abs(f.reduce((s, x) => s + x[c], 0) / 7 - 1) < 1e-9);
+  const by = n => f[(n + 3) % 7]; assert.ok(by(5)[0] > by(2)[0] && by(0)[1] < by(1)[1]);
+  const S = fresh(), r = Sim.openRoute(S, 'FRA', 'MAD').route; Sim.assign(S, S.fleet[0].id, r.id); Sim.step(S, 14 * Sim.DAY);
+  assert.ok(r.hist.length >= 7 && new Set(r.hist.slice(-7)).size > 1);
+});
+test('Flottenvielfalt kostet, gleiche Typen nicht', () => {
+  const S = fresh(); S.cash = 1e10; assert.equal(Sim.typeCost(S), 0);
+  Sim.acquire(S, 'A20N', 'buy'); assert.equal(Sim.typeCost(S), 0); Sim.acquire(S, 'B38M', 'buy'); Sim.acquire(S, 'AT76', 'buy');
+  assert.equal(Sim.fleetTypes(S), 3); assert.equal(Sim.typeCost(S), 2 * (2000 + 400));
+  Sim.step(S, Sim.DAY - S.t % Sim.DAY + 1); const d = S.days.at(-1); assert.ok(d.admin >= Sim.typeCost(S));
+});

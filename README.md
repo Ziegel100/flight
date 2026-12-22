@@ -14,9 +14,10 @@ Tasten: Leertaste Pause, `1`–`4` Tempo, `Esc` zurück zur Karte.
 ## Was simuliert wird
 
 - Flughäfen und Flugzeugtypen mit Reichweite, Landebahnbedarf, Verbrauch und Kabine
-- Nachfrage nach Entfernung, Flughafengröße, Preis, Ruf, Saison, Konkurrenz und Drehkreuz
+- Nachfrage nach Entfernung, Flughafengröße, Preis, Ruf, Saison und Wochentag; Konkurrenzdruck je Klasse nach Stil der Airline (Billig drückt Economy, Premium drückt Business und First)
+- Umsteiger: Gäste wechseln an deinen Stationen zwischen deinen Strecken, wenn der Umweg klein ist und es keinen Direktflug gibt; Lounge und Terminal verstärken das
 - Tag und Nacht nach Sonnenstand, Jetstream, Stürme, Schnee, Nebel, Gewitter, Verspätungen
-- Wartung, Umbau, Leasing, Gebrauchtmarkt, Kredite, Werbung, nachhaltiger Treibstoff
+- Wartung, Umbau, Leasing, Gebrauchtmarkt, Kredite, Werbung, nachhaltiger Treibstoff, Kosten je weiterem Flugzeugtyp
 - Frachtflugzeuge, Slots je Flughafen, Aufträge mit Frist, Entwicklungsprojekte, Löhne und Stimmung, Kerosin zum Festpreis
 - Entscheidungen mit Folgen, Charter freier Flugzeuge, Aktienverkauf, Hub verlegen, Monatsbericht, Airline des Jahres, Sandkasten-Modus
 - Streckenfinder, automatischer Einsatz freier Flugzeuge und Hinweise auf Probleme direkt auf der Karte

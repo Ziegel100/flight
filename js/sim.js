@@ -50,7 +50,16 @@ const Sim = (() => {
   const split = km => km < 1500 ? [0.9, 0.1, 0] : km < 4500 ? [0.86, 0.125, 0.015] : [0.8, 0.165, 0.035];
   // Verbündete: Partner und Mitglieder der eigenen Allianz zählen nicht als Konkurrenz und bringen Umsteiger
   const ally = (S, r) => S.partners.includes(r.name) || (!!S.alliance && r.alliance === S.alliance);
-  const rivalCount = (S, a, b, foes) => S.rivals.reduce((n, r) => n + (!(foes && ally(S, r)) && r.routes.some(([x, y]) => (x === a && y === b) || (x === b && y === a))), 0);
+  const onRoute = (r, a, b) => r.routes.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+  const rivalCount = (S, a, b, foes) => S.rivals.reduce((n, r) => n + (!(foes && ally(S, r)) && onRoute(r, a, b)), 0);
+  const rivalsOn = (S, a, b) => S.rivals.filter(r => !ally(S, r) && onRoute(r, a, b));
+  // Konkurrenzdruck je Klasse: Billigairlines drücken Economy, Premiumairlines Business und First
+  const PRESS = { Billig: [1.3, 0.6, 0.4], Premium: [0.8, 1.3, 1.5], Langstrecke: [1, 1.1, 1.1], Regional: [1, 0.9, 0.7] };
+  function pressure(S, a, b) {
+    const c = [0, 0, 0];
+    for (const r of rivalsOn(S, a, b)) { const w = PRESS[r.style] || [1, 1, 1]; for (let k = 0; k < 3; k++) c[k] += w[k]; }
+    return c;
+  }
   const has = (S, id) => S.tech.includes(id);
   const partnerFactor = (S, a, b) => Math.min(1.3, S.rivals.reduce((f, r) => ally(S, r) ? f * (r.routes.some(q => q.includes(a) || q.includes(b)) ? 1.09 : 1.015) : f, 1));
   const stationLvl = (S, c) => S.stations[c] || 0;
@@ -59,18 +68,39 @@ const Sim = (() => {
     const m = date(t).getUTCMonth(), north = ap(a).lat > 34;
     return north ? 1 + 0.12 * Math.cos((m - 6.5) / 6 * Math.PI) : 1 - 0.1 * Math.cos((m - 6.5) / 6 * Math.PI);
   }
-  function demand(S, a, b, price = [1, 1, 1]) { // erwartete Passagiere/Tag je Klasse, eine Richtung
-    const km = dist(a, b), M = market(a, b), sp = split(km);
-    const comp = 0.35 + 0.55 * rivalCount(S, a, b, true), pf = partnerFactor(S, a, b) * (has(S, 'app') ? 1.06 : 1);
-    const hub = 1 + 0.035 * Math.min(12, network(S, a) - 1 + network(S, b) - 1 < 0 ? 0 : network(S, a) + network(S, b) - 2);
+  // Wochentag: Montag bis Donnerstag reisen Geschäftsleute, Freitag und Sonntag Urlauber; Mittelwert über die Woche ist 1
+  const WEEK = [[1.05, 0.6, 'Sonntag', 'Rückreisetag, kaum Geschäftsreisende'], [1, 1.2, 'Montag', 'viele Geschäftsreisende'], [0.9, 1.15, 'Dienstag', 'ruhiger Tag in der Economy'], [0.9, 1.15, 'Mittwoch', 'ruhiger Tag in der Economy'], [1, 1.2, 'Donnerstag', 'viele Geschäftsreisende'], [1.15, 1.1, 'Freitag', 'stärkster Reisetag'], [1, 0.6, 'Samstag', 'Urlauber, kaum Geschäftsreisende']];
+  function weekday(t) { const [eco, biz, name, text] = WEEK[date(t).getUTCDay()]; return { f: [eco, biz, biz], name, text }; }
+  const quality = S => (0.45 + S.rep / 90) * (0.88 + 0.08 * S.service);
+  // Umsteiger je Tag und Richtung: Gäste zwischen x und dem anderen Ende, die an deiner Station umsteigen, weil du x nicht direkt anbindest.
+  // Sie sitzen auf beiden Teilstrecken, deshalb rechnet jede Strecke die Umsteiger an ihren beiden Enden.
+  const HUBF = [0, 0.7, 1, 1.35];
+  function transfers(S, a, b) {
+    const key = (x, y) => x < y ? x + y : y + x, direct = new Set(S.routes.map(r => key(r.a, r.b)));
+    let n = 0;
+    for (const [h, o] of [[a, b], [b, a]]) {
+      const f = HUBF[stationLvl(S, h)]; if (!f) continue;
+      for (const r of S.routes) {
+        const x = r.a === h ? r.b : r.b === h ? r.a : null; if (!x || x === o || direct.has(key(x, o))) continue;
+        const d = dist(x, o); if (d < 600) continue;
+        const detour = (dist(x, h) + dist(h, o)) / d; if (detour > 1.5) continue;
+        n += market(x, o) * 0.06 * f * (1.5 - detour) / 0.5;
+      }
+    }
+    return n * quality(S);
+  }
+  function demand(S, a, b, price = [1, 1, 1], o = {}) { // erwartete Passagiere/Tag je Klasse, eine Richtung; o.direct lässt Umsteiger weg
+    const km = dist(a, b), M = market(a, b), sp = split(km), pr = pressure(S, a, b);
+    const comp = pr.map(x => 0.35 + 0.55 * x), pf = partnerFactor(S, a, b) * (has(S, 'app') ? 1.06 : 1), tr = o.direct ? 0 : transfers(S, a, b);
+    const hub = 1 + 0.012 * Math.min(12, Math.max(0, network(S, a) + network(S, b) - 2));
     const st = 1 + 0.07 * (stationLvl(S, a) + stationLvl(S, b));
     let ev = 1;
     for (const e of S.events) if (e.kind === 'boom' && (e.ap === a || e.ap === b)) ev *= e.f;
     const camp = S.campaign > S.t ? 1.18 : 1;
-    const q = (0.45 + S.rep / 90) * (0.88 + 0.08 * S.service);
+    const q = quality(S);
     return [0, 1, 2].map(c => {
       const p = price[c], att = q * p ** -[2.2, 1.3, 1][c];
-      return M * sp[c] * (att / (att + comp)) * p ** -[1.1, 0.7, 0.5][c] * hub * st * ev * camp * pf * (c && has(S, 'miles') ? 1.15 : 1) * (season(S.t, a) + season(S.t, b)) / 2 * S.mode.demand;
+      return (M * (att / (att + comp[c])) + tr) * sp[c] * p ** -[1.1, 0.7, 0.5][c] * hub * st * ev * camp * pf * (c && has(S, 'miles') ? 1.15 : 1) * (season(S.t, a) + season(S.t, b)) / 2 * S.mode.demand;
     });
   }
 
@@ -322,6 +352,9 @@ const Sim = (() => {
     const msg = d[choice][1](S); S.decision = null; news(S, `Entscheidung: ${msg}`); return { ok: true, msg };
   }
   const worth = S => S.cash - S.loan + S.fleet.reduce((s, p) => s + valueOf(p), 0) + S.routes.length * 4e5;
+  // Flottenvielfalt: jeder weitere Flugzeugtyp braucht eigene Schulungen und Ersatzteile
+  const fleetTypes = S => new Set(S.fleet.map(p => p.type)).size;
+  const typeCost = S => Math.max(0, fleetTypes(S) - 1) * (2000 + 100 * S.fleet.length);
   const fail = msg => ({ ok: false, msg });
 
   // ---------- Wetter ----------
@@ -542,9 +575,9 @@ const Sim = (() => {
   // ---------- Ablauf ----------
   function accrue(S, r) {
     const dt = (S.t - r.last) / DAY; if (dt <= 0) return; r.last = S.t;
-    const d = demand(S, r.a, r.b, r.price);
+    const d = demand(S, r.a, r.b, r.price), wf = weekday(S.t).f;
     [[r.a, r.b], [r.b, r.a]].forEach(([x, y], i) => { const t = cargoDemand(S, x, y); r.cw[i] = Math.min(t * 1.5, r.cw[i] + t * dt); });
-    for (const w of r.wait) for (let c = 0; c < 3; c++) w[c] = Math.min(d[c] * 1.1, w[c] + d[c] * dt);
+    for (const w of r.wait) for (let c = 0; c < 3; c++) w[c] = Math.min(d[c] * wf[c] * 1.1, w[c] + d[c] * wf[c] * dt);
   }
   function depart(S, p) {
     const T = ty(p), r = S.routes.find(x => x.id === p.route);
@@ -601,7 +634,7 @@ const Sim = (() => {
     if (S.today.flights) S.punct = S.punct * 0.9 + S.today.ontime / S.today.flights * 0.1;
     for (const p of S.fleet) { if (p.leased && p.phase !== 'order') book(S, 'lease', leaseDay(ty(p))); if (p.phase === 'charter') book(S, 'charter', charterRate(ty(p))); p.age += 1 / 365; }
     if (S.shares) book(S, 'dividend', Math.max(0, dayProfit(S.today)) * S.shares);
-    book(S, 'admin', 2500 + S.fleet.length * (900 + S.fleet.length * 45) + Object.values(S.stations).reduce((s, l) => s + [0, 900, 4500, 16000][l], 0));
+    book(S, 'admin', 2500 + S.fleet.length * (900 + S.fleet.length * 45) + typeCost(S) + Object.values(S.stations).reduce((s, l) => s + [0, 900, 4500, 16000][l], 0));
     book(S, 'interest', S.loan * 0.07 / 365);
     for (const r of S.routes) { r.hist.push(Math.round(r.day)); if (r.hist.length > 30) r.hist.shift(); r.day = 0; }
     checkGoals(S);
@@ -681,7 +714,7 @@ const Sim = (() => {
     return S;
   }
   return {
-    DAY, MODES, GOALS, WX, INCOME, COSTS, setRng: f => { rng = f; }, clamp, date, ap, ty, dist, greatCircle, sun, sunAlt, fare, market, demand, rivalCount, wind, blockTime, turnTime, leaseDay, defaultSeats, makeSeats, canFly, estimate,
+    DAY, MODES, GOALS, WX, INCOME, COSTS, setRng: f => { rng = f; }, clamp, date, ap, ty, dist, greatCircle, sun, sunAlt, fare, market, demand, transfers, weekday, rivalCount, rivalsOn, pressure, fleetTypes, typeCost, wind, blockTime, turnTime, leaseDay, defaultSeats, makeSeats, canFly, estimate,
     create, acquire, buyUsed, sell, assign, refit, refitCost, service, openRoute, closeRoute, routeCost, upgradeStation, campaign, campaignCost, borrow, creditLimit, worth, valueOf, weatherAt, step, dayProfit, progress, altitude, money, load, network, stationLvl, fuelPrice, cargoDemand, cargoRate, slotCap, slotsUsed, slotPrice, buySlots, noSlot, bestPrice, has, research, hedge, hedgePrice, jobText, acceptJob, partner, partnerCost, takeover, takeCost, ally, allianceOf, members, allianceFee, joinCost, joinAlliance, leaveAlliance, foundAlliance, invite, inviteCost, fleetGuess, suggest, autoAssign, advice, routePlan, charter, charterRate, trade, sharePrice, setHub, decide, DECISIONS,
   };
 })();
