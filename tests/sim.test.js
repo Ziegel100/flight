@@ -84,7 +84,7 @@ test('Partner und Übernahme', () => {
 });
 test('Alte Spielstände ohne neue Felder laden und laufen weiter', () => {
   const S = fresh(); const r = Sim.openRoute(S, 'FRA', 'MAD').route; Sim.assign(S, S.fleet[0].id, r.id); Sim.step(S, 2 * Sim.DAY);
-  for (const k of ['slots', 'tech', 'lab', 'wage', 'morale', 'hedge', 'partners', 'offers', 'jobs', 'jobsDone', 'taken', 'landing', 'punct']) delete S[k];
+  for (const k of ['slots', 'tech', 'lab', 'wage', 'morale', 'hedge', 'partners', 'offers', 'jobs', 'jobsDone', 'taken', 'punct']) delete S[k];
   for (const q of S.routes) delete q.cw; delete S.total.tons; delete S.today.tons;
   const L = Sim.load(JSON.stringify(S)); Sim.step(L, 30 * Sim.DAY); assert.ok(Number.isFinite(L.cash) && Number.isFinite(L.rep) && Number.isFinite(L.total.tons));
 });
@@ -96,9 +96,9 @@ test('Dauerlauf: keine ungültigen Zahlen, Slots eingehalten', () => {
     const walk = o => { for (const v of Object.values(o)) if (typeof v === 'number') assert.ok(Number.isFinite(v)); else if (v && typeof v === 'object') walk(v); }; walk(S); Sim.load(JSON.stringify(S));
   }
 });
-test('Landung: Halten nach Gleitweg gibt viele Punkte, Loslassen keine', () => {
-  global.Sim = Sim; const L = require('../js/landing.js');
-  const fly = f => { const g = L.create(false, 1); for (let i = 0; i < 9000 && g.state !== 'done'; i++) L.step(g, f(g), 1 / 60); return g; };
-  assert.equal(fly(() => false).score, 0); assert.equal(fly(() => true).score, 0);
-  const g = fly(g => { const want = g.h < 16 ? -1.3 : -3.7 - L.glide(g) * 1.6; return g.vs < want; }); assert.ok(g.score > 75, `${g.score} ${JSON.stringify(g.touch)}`);
+test('Streckenfinder, Auto-Einsatz und Hinweise', () => {
+  const S = fresh(); const sg = Sim.suggest(S, 'FRA', 5); assert.equal(sg.length, 5); assert.ok(sg[0].profit >= sg[4].profit); assert.ok(sg.every(x => x.to !== 'FRA'));
+  Sim.openRoute(S, 'FRA', 'MAD'); assert.ok(Sim.advice(S).some(a => a.act === 'auto'));
+  const m = Sim.autoAssign(S); assert.equal(m.length, 1); assert.equal(S.fleet[0].route, S.routes[0].id); assert.ok(!Sim.advice(S).some(a => a.act === 'auto'));
+  const pl = Sim.routePlan(S, S.routes[0]); assert.ok(pl.rot > 1 && pl.cap > 0 && pl.next);
 });

@@ -10,9 +10,10 @@
   const day = t => Sim.date(t).toLocaleDateString('de-DE', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   const dur = m => `${Math.floor(m / 60)} h ${two(m % 60)} min`;
   const COLORS = ['#e4002b', '#0057b8', '#00857c', '#6a2c91', '#f26a00', '#1d2a44', '#d6006d', '#2e7d32'];
+  const now = () => performance.now(); let adviceT = -1e9, adv = [];
   const SPEEDS = [0, 2, 10, 40, 120], calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  let S = null, view = 'map', sel = null, plan = null, speed = 1, tab = 'aussen', filter = 'Alle', range = 60, draft = null, scroll = 0, clock = 0, sort = 'profit', fleetF = 'Alle', boardF = 'ab', game = null, hold = false, lastDay = -1, arm = null, lastNews = null, planeId = null, playing = false;
+  let S = null, view = 'map', sel = null, plan = null, speed = 1, tab = 'aussen', filter = 'Alle', range = 60, draft = null, scroll = 0, clock = 0, sort = 'profit', fleetF = 'Alle', boardF = 'ab',  lastDay = -1, arm = null, lastNews = null, planeId = null, playing = false;
   const map = FlightMap($('map'), { state: () => S, picking: () => plan && !plan.b, click: onMap });
 
   const P = { map: 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 5v13M15 8v13', routes: 'M5 19a3 3 0 1 1 2.6-4.5l8.9-5A3 3 0 1 1 18 11l-9.4 5.4A3 3 0 0 1 5 19z', fleet: 'M21 15v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V8l-8 5v2l8-2.5V18l-2 1.5V21l3.5-1 3.5 1v-1.5L13 18v-5.500z', shop: 'M4 4h2l1 3h14l-2.500 8H8.500L6 6H4zM9 17a2 2 0 1 1 0 4 2 2 0 0 1 0-4m8 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4', airports: 'M9 2h6l2 5h-2v14H9V7H7zM2 21v-7h5v7zm15 0v-7h5v7z', finance: 'M3 21V11h4v10zm7 0V4h4v17zm7 0v-7h4v7z', company: 'M4 21V3h10v5h6v13h-6v-4h-3v4zM7 6v2h2V6zm0 4v2h2v-2zm0 4v2h2v-2zm9-3v2h2v-2z', board: 'M3 4h18v16H3zm2 3v3h9V7zm11 0v3h3V7zM5 12v2h9v-2zm11 0v2h3v-2zM5 16v2h9v-2zm11 0v2h3v-2z', jobs: 'M9 3h6v3h6v14H3V6h6zm2 2v1h2V5zM5 11h5v2h4v-2h5V8H5z', tech: 'M12 2a7 7 0 0 1 4 12.700V17H8v-2.300A7 7 0 0 1 12 2zM8 18.500h8V20H8zM10 21h4v1h-4z', goals: 'M7 3h10v2h4v3a5 5 0 0 1-4.500 5A5 5 0 0 1 13 15.900V18h4v3H7v-3h4v-2.100A5 5 0 0 1 7.500 13 5 5 0 0 1 3 8V5h4z' };
@@ -33,8 +34,9 @@
     put('date', day(S.t)); put('time', hhmm(S.t) + ' UTC');
     const g = Sim.GOALS.find(x => !S.goals.includes(x.id)), v = g ? Sim.clamp(g.val(S) / g.max, 0, 1) : 1;
     put('goal', g ? `<small>Nächstes Ziel, Prämie ${M(g.cash)}</small>${g.text}<span class="bar" style="display:block"><i style="width:${v * 100}%"></i></span>` : 'Alle Ziele erreicht');
+    if (now() - adviceT > 3000) { adviceT = now(); adv = Sim.advice(S); } put('advice', adv.map((a, i) => `<button class="h-${a.kind}" data-act="advice" data-arg="${i}">${a.text}</button>`).join(''));
     const n = S.news[0]; if (n) { put('tick', `${hhmm(n.t)}  ${esc(n.text)}`); if (lastNews && n !== lastNews) { const fresh = []; for (const q of S.news) { if (q === lastNews) break; if (q.tone === 'goal' || q.tone === 'bad') fresh.push(q); } for (const q of fresh.slice(0, 3).reverse()) toast(q.text, q.tone); } lastNews = n; }
-    $('banner').hidden = !(plan && !plan.b); if (plan && !plan.b) put('banner', `<span>${plan.a ? `Ziel ab ${plan.a} antippen` : 'Startflughafen antippen'}</span><button data-act="cancelplan">Abbrechen</button>`);
+    $('banner').hidden = !(plan && !plan.b); if (plan && !plan.b) put('banner', `<span>Ziel ab ${plan.a || S.hub} antippen</span><button data-act="cancelplan">Abbrechen</button>`);
     $('planbtn').hidden = !!plan;
     for (const e of document.querySelectorAll('[data-live]')) { const [k, id] = e.dataset.live.split(':'), h = LIVE[k]?.(id); if (h !== undefined && e._h !== h) e.innerHTML = e._h = h; }
   }
@@ -70,7 +72,7 @@
   function onMap(h) {
     if (plan && !plan.b) {
       if (h?.kind !== 'airport') return;
-      if (!plan.a) plan.a = h.id; else if (h.id !== plan.a) { const ex = S.routes.find(r => [r.a, r.b].includes(plan.a) && [r.a, r.b].includes(h.id)); if (ex) { plan = null; sel = { kind: 'route', id: ex.id }; } else { plan.b = h.id; setTimeout(() => map.frame(plan.a, plan.b)); } }
+      if (!plan.a) plan.a = S.hub; if (h.id !== plan.a) { const ex = S.routes.find(r => [r.a, r.b].includes(plan.a) && [r.a, r.b].includes(h.id)); if (ex) { plan = null; sel = { kind: 'route', id: ex.id }; } else { plan.b = h.id; setTimeout(() => map.frame(plan.a, plan.b)); } }
       return render();
     }
     plan = null; sel = h; if (h?.kind === 'plane') { const p = byId(h.id); if (p?.phase === 'fly') map.follow(p); } render();
@@ -87,8 +89,21 @@
       + `<h2>${rt && S.fleet.some(p => p.route === rt.id) ? 'Weiteres Flugzeug leasen' : 'Flugzeug leasen'}</h2>` + (best.map(({ T, e }) => `<button class="opt" data-act="leasefor" data-arg="${T.id}|${key}">${thumb(T.id)}<span><b>${T.name}</b>${T.load ? T.load + ' t Fracht' : T.seats + ' Sitze'}, Anzahlung ${M(Sim.leaseDay(T) * 30)}<br>etwa ${signed(e.profit)} am Tag, ${pc(e.load)} voll</span></button>`).join('')
         || (full ? `<p>${full}. Kauf dort zehn weitere oder bau deine Station aus.</p><button class="primary" style="margin-bottom:10px" data-act="slots" data-arg="${where}">10 Slots in ${where} für ${M(Sim.slotPrice(S, where))}</button>` : '<p>Kein Typ schafft diese Strecke: zu weit oder Landebahn zu kurz.</p>'));
   }
+  const hist = r => r.hist.length < 2 ? '' : (mx => `<div class="spark" aria-label="Ergebnis der letzten ${r.hist.length} Tage">${r.hist.map(v => `<i style="height:${Math.abs(v) / mx * 100}%;${v < 0 ? 'background:var(--neg);align-self:start' : ''}" title="${M(v)}"></i>`).join('')}</div>`)(Math.max(1, ...r.hist.map(Math.abs)));
+  function verdict(r, pl) { // Einschätzung in einem Satz
+    if (!pl.cap) return '<p class="hint warn">Kein Flugzeug im Einsatz: Die Strecke verdient nichts.</p>';
+    if (pl.ratio > 1.4 && pl.more) return `<p class="hint tip">Die Nachfrage reicht für ${pl.more} weitere${pl.more > 1 ? '' : 's'} Flugzeug${pl.more > 1 ? 'e' : ''} dieses Typs${pl.next ? `, das nächste brächte etwa ${signed(pl.next.profit)} am Tag` : ''}.</p>`;
+    if (pl.ratio > 1.4) return '<p class="hint tip">Die Flüge sind voll: Höhere Preise bringen mehr Gewinn.</p>';
+    if (pl.ratio < 0.6) return `<p class="hint warn">Zu viele Sitze für ${int(pl.dem * 2)} Gäste am Tag: Preise senken, ein Flugzeug abziehen oder einen kleineren Typ einsetzen.</p>`;
+    return '<p class="hint">Kapazität und Nachfrage passen zusammen.</p>';
+  }
   function sheetHtml() {
     const x = '<button class="close" data-act="closesheet" aria-label="Schließen">×</button>';
+    if (plan && !plan.b) { // Streckenfinder: beste Ziele ab dem Startflughafen
+      const from = plan.a || S.hub, list = Sim.suggest(S, from, 8);
+      return `${x}<span class="sign big">ab ${from}</span><h1>Beste Ziele</h1><p class="mut">Nach Tagesgewinn mit dem passendsten Flugzeugtyp, Leasing eingerechnet. Oder tippe ein Ziel auf der Karte an.</p><label for="pa">Von</label><select id="pa" data-change="plana">${apOpts(from)}</select>
+      ${list.map(q => `<button class="opt" data-act="pickto" data-arg="${q.to}">${thumb(q.type)}<span><b>${Sim.ap(q.to).city} (${q.to})</b>${DATA.byType[q.type].name}, ${int(q.km)} km, ${q.rivals ? q.rivals + ' Konkurrent' + (q.rivals > 1 ? 'en' : '') : 'keine Konkurrenz'}<br>etwa ${signed(q.profit)} am Tag, ${pc(q.load)} voll</span></button>`).join('') || '<p>Von hier aus lohnt sich gerade nichts. Fehlen Slots, kannst du sie am Flughafen kaufen.</p>'}`;
+    }
     if (plan?.b) {
       const { a, b } = plan, km = Sim.dist(a, b), d = Sim.demand(S, a, b), n = Sim.rivalCount(S, a, b, true), t = [Sim.cargoDemand(S, a, b), Sim.cargoDemand(S, b, a)];
       return `${x}<span class="sign big">${a} – ${b}</span><h1>Neue Strecke</h1><label for="pa">Von</label><select id="pa" data-change="plana">${apOpts(a)}</select><label for="pb">Nach</label><select id="pb" data-change="planb">${apOpts(b)}</select>
@@ -105,10 +120,12 @@
       <p class="mut" style="margin-top:8px">Jede Ausbaustufe bringt 7 % mehr Gäste, 8 % kürzere Bodenzeiten und mehr Slots. Ein Slot erlaubt einen Start am Tag.</p>${rs.length ? '<h2>Deine Strecken</h2>' + rs.map(r => `<button style="width:100%;margin-bottom:6px;text-align:left" data-act="selroute" data-arg="${r.id}">${r.a} – ${r.b}</button>`).join('') : ''}`;
     }
     if (sel.kind === 'route') {
-      const r = route(sel.id); if (!r) return ''; const km = Sim.dist(r.a, r.b), d = Sim.demand(S, r.a, r.b, r.price), ps = S.fleet.filter(p => p.route === r.id), last = r.hist.slice(-7), n = Sim.rivalCount(S, r.a, r.b, true);
+      const r = route(sel.id); if (!r) return ''; const pl = Sim.routePlan(S, r), km = Sim.dist(r.a, r.b), d = Sim.demand(S, r.a, r.b, r.price), ps = S.fleet.filter(p => p.route === r.id), last = r.hist.slice(-7), n = Sim.rivalCount(S, r.a, r.b, true);
       return `${x}<span class="sign big">${r.a} – ${r.b}</span><h1>${Sim.ap(r.a).city} – ${Sim.ap(r.b).city}</h1><p class="mut">${int(km)} km, ${n ? `${n} Konkurrent${n > 1 ? 'en' : ''}` : 'keine Konkurrenz'}</p>
-      <dl><dt>Ergebnis je Tag (7 Tage)</dt><dd>${last.length ? signed(last.reduce((a, b) => a + b, 0) / last.length) : '–'}</dd><dt>Auslastung</dt><dd data-live="load:${r.id}"></dd><dt>Gäste warten</dt><dd data-live="wait:${r.id}"></dd><dt>Fracht wartet</dt><dd data-live="cw:${r.id}"></dd></dl>
+      ${hist(r)}
+      <dl><dt>Ergebnis je Tag (7 Tage)</dt><dd>${last.length ? signed(last.reduce((a, b) => a + b, 0) / last.length) : '–'}</dd><dt>Nachfrage je Tag</dt><dd>${int(pl.dem * 2)} Gäste</dd><dt>Sitze je Tag</dt><dd>${int(pl.cap * 2)}${pl.rot ? `, ${pl.rot.toFixed(1).replace('.', ',')} Umläufe` : ''}</dd><dt>Auslastung</dt><dd data-live="load:${r.id}"></dd><dt>Gäste warten</dt><dd data-live="wait:${r.id}"></dd><dt>Fracht wartet</dt><dd data-live="cw:${r.id}"></dd></dl>
       <h2>Ticketpreise</h2>${['Economy', 'Business', 'First'].map((c, i) => d[i] < 0.05 ? '' : `<label for="pr${i}">${c} <span class="val" id="pv${i}">${int(Sim.fare(km, i) * r.price[i])} $, ${int(d[i])} Gäste/Tag</span></label><input type="range" id="pr${i}" min="60" max="180" step="5" value="${Math.round(r.price[i] * 100)}" data-input="price" data-arg="${r.id}|${i}">`).join('')}
+      ${verdict(r, pl)}
       ${ps.some(p => p.seats[0]) ? `<button data-act="best" data-arg="${r.id}">Beste Preise setzen</button>` : ''}${Sim.has(S, 'yield') ? `<label><input type="checkbox" id="auto" data-change="auto" data-arg="${r.id}" ${r.auto !== false ? 'checked' : ''}> Preise jede Nacht automatisch anpassen</label>` : ''}
       <h2>Flugzeuge</h2>${ps.map(p => `<button class="opt" data-act="plane" data-arg="${p.id}">${thumb(p.type)}<span><b>${p.reg}, ${Sim.ty(p).name}</b><span data-live="status:${p.id}"></span></span></button>`).join('') || '<p class="bad">Noch kein Flugzeug im Einsatz.</p>'}
       ${options(r.a, r.b, r.id)}<button class="danger" data-act="closeroute" data-arg="${r.id}">${arm === 'cr' + r.id ? 'Wirklich einstellen?' : 'Strecke einstellen'}</button>`;
@@ -119,6 +136,14 @@
   }
 
   // ---------- Vollansichten ----------
+  function tipFor(p) { // beste Strecke für ein freies Flugzeug
+    const T = Sim.ty(p); let best = null;
+    for (const r of S.routes) { if (Sim.canFly(T, r.a, r.b) || Sim.noSlot(S, T, r.a, r.b, p.id)) continue; const e = Sim.estimate(S, r.a, r.b, T, { route: r, owned: !p.leased, seats: p.seats }); if (!best || e.profit > best.e.profit) best = { r, e }; }
+    const sg = T.load ? null : Sim.suggest(S, p.at, 1, { idle: p })[0];
+    if (best && best.e.profit > 0 && (!sg || best.e.profit >= sg.profit)) return `<p class="hint tip">Am meisten verdient es auf ${best.r.a} – ${best.r.b}: etwa ${signed(best.e.profit)} am Tag. <button data-act="deploy" data-arg="${p.id}|${best.r.id}" style="min-height:36px;padding:3px 10px">Einsetzen</button></p>`;
+    if (sg && sg.profit > 0) return `<p class="hint tip">Keine passende Strecke. Lohnend wäre ${p.at} – ${sg.to}, etwa ${signed(sg.profit)} am Tag. <button data-act="planjob" data-arg="${p.at}|${sg.to}" style="min-height:36px;padding:3px 10px">Strecke planen</button></p>`;
+    return '<p class="hint warn">Dieses Flugzeug verdient zurzeit auf keiner deiner Strecken Geld.</p>';
+  }
   const head = (t, s, extra = '') => `<div class="head"><div><h1>${t}</h1>${s ? `<p>${s}</p>` : ''}</div>${extra}</div>`;
   const VIEWS = {
     routes() {
@@ -127,8 +152,8 @@
         + (S.routes.length ? `<div class="scroll"><table><thead><tr><th>Strecke</th><th>Städte</th><th class="r">km</th><th class="r">Flugzeuge</th><th class="r">Auslastung</th><th class="r">Konkurrenz</th><th class="r">Ergebnis gestern</th></tr></thead><tbody>${[...S.routes].sort({ profit: (a, b) => (b.hist.at(-1) || 0) - (a.hist.at(-1) || 0), load: (a, b) => (b.seats ? b.pax / b.seats : 0) - (a.seats ? a.pax / a.seats : 0), km: (a, b) => Sim.dist(b.a, b.b) - Sim.dist(a.a, a.b), name: (a, b) => Sim.ap(a.b).city.localeCompare(Sim.ap(b.b).city, 'de') }[sort]).map(r => `<tr data-act="selroute" data-arg="${r.id}" tabindex="0"><td><span class="sign">${r.a} – ${r.b}</span></td><td>${Sim.ap(r.a).city} – ${Sim.ap(r.b).city}</td><td class="r">${int(Sim.dist(r.a, r.b))}</td><td class="r">${S.fleet.filter(p => p.route === r.id).length}</td><td class="r" data-live="load:${r.id}"></td><td class="r">${Sim.rivalCount(S, r.a, r.b, true)}</td><td class="r">${r.hist.length ? signed(r.hist.at(-1)) : '–'}</td></tr>`).join('')}</tbody></table></div>` : '');
     },
     fleet() {
-      const idle = S.fleet.filter(p => p.phase === 'idle').length, F = { Alle: () => 1, 'Ohne Einsatz': p => !p.route, Passagiere: p => !Sim.ty(p).load, Fracht: p => Sim.ty(p).load, Wartung: p => p.phase === 'shop' || p.cond < 60 }, list = S.fleet.filter(F[fleetF]);
-      return head('Flotte', `${S.fleet.length} Flugzeug${S.fleet.length === 1 ? '' : 'e'}${idle ? `, davon ${idle} ohne Einsatz` : ''}. Antippen zeigt Außenansicht, Cockpit und Kabine.`, '<button class="primary" data-act="view" data-arg="shop">Flugzeug beschaffen</button>')
+      const idle = S.fleet.filter(p => p.phase === 'idle' || (p.phase === 'order' && !p.route)).length, F = { Alle: () => 1, 'Ohne Einsatz': p => !p.route, Passagiere: p => !Sim.ty(p).load, Fracht: p => Sim.ty(p).load, Wartung: p => p.phase === 'shop' || p.cond < 60 }, list = S.fleet.filter(F[fleetF]);
+      return head('Flotte', `${S.fleet.length} Flugzeug${S.fleet.length === 1 ? '' : 'e'}${idle ? `, davon ${idle} ohne Einsatz` : ''}. Antippen zeigt Außenansicht, Cockpit und Kabine.`, `<div class="row">${idle ? '<button data-act="auto">Freie Flugzeuge einsetzen</button>' : ''}<button class="primary" data-act="view" data-arg="shop">Flugzeug beschaffen</button></div>`)
         + (S.fleet.length > 3 ? `<div class="tabs" style="margin-bottom:14px">${Object.keys(F).map(k => `<button data-act="fleetf" data-arg="${k}" aria-pressed="${fleetF === k}">${k}</button>`).join('')}</div>` : '') + (list.length ? '' : '<p>Kein Flugzeug in dieser Auswahl.</p>')
         + `<div class="cards">${list.map(p => `<button class="card" data-act="plane" data-arg="${p.id}">${thumb(p.type)}<h2>${p.nick ? esc(p.nick) : p.reg}</h2><span>${p.nick ? p.reg + ', ' : ''}${Sim.ty(p).name}, ${p.leased ? 'geleast' : 'Eigentum'}</span><span class="mut" data-live="status:${p.id}"></span><span>Zustand ${Math.round(p.cond)} %, verdient ${signed(p.earned)}</span></button>`).join('')}</div>`;
     },
@@ -138,9 +163,10 @@
       return head(p.nick ? esc(p.nick) : p.reg, `${p.nick ? p.reg + ', ' : ''}${T.name}, ${p.leased ? 'geleast' : 'Eigentum'}, ${p.age.toFixed(1).replace('.', ',')} Jahre alt`, `<div class="tabs">${[['aussen', 'Außenansicht'], ['cockpit', 'Cockpit'], ['kabine', T.load ? 'Frachtraum' : 'Kabine']].map(([k, n]) => `<button data-act="tab" data-arg="${k}" aria-pressed="${tab === k}">${n}</button>`).join('')}</div>`)
         + `<div class="view"><canvas class="scene" data-scene="${tab}" data-arg="${p.id}"></canvas><div class="strip" data-live="strip:${p.id}"></div></div>
         <div class="two"><div><h2>Einsatz</h2><label for="asg" style="margin-top:0">Strecke</label><select id="asg" data-change="assign" data-arg="${p.id}"><option value="">Ohne Einsatz</option>${S.routes.map(r => { const w = Sim.canFly(T, r.a, r.b); return `<option value="${r.id}" ${p.route === r.id ? 'selected' : ''} ${w ? 'disabled' : ''}>${r.a} – ${r.b}${w ? ' (' + w + ')' : ''}</option>`; }).join('')}</select>
+        ${p.route ? '' : tipFor(p)}
         <dl><dt>Flüge</dt><dd>${int(p.flights)}</dd><dt>Flugstunden</dt><dd>${int(p.hours)}</dd><dt>Verdient</dt><dd>${signed(p.earned)}</dd><dt>Zustand</dt><dd>${Math.round(p.cond)} %</dd><dt>Reichweite</dt><dd>${int(T.range)} km</dd><dt>${p.leased ? 'Leasing am Tag' : 'Restwert'}</dt><dd>${M(p.leased ? Sim.leaseDay(T) : Sim.valueOf(p))}</dd></dl>
         <label for="nick">Taufname</label><input type="text" id="nick" maxlength="24" placeholder="zum Beispiel Spirit of ${Sim.ap(S.hub).city}" value="${esc(p.nick || '')}" data-change="nick" data-arg="${p.id}" style="margin-bottom:12px">
-        <div class="row"><button class="primary" data-act="land" data-arg="${p.id}">Landung selbst fliegen</button><button data-act="service" data-arg="${p.id}" ${['idle', 'turn'].includes(p.phase) ? '' : 'disabled'}>Jetzt warten</button><button data-act="showmap" data-arg="${p.id}">Auf der Karte</button><button class="danger" data-act="sell" data-arg="${p.id}">${arm === 'sell' + p.id ? 'Wirklich?' : p.leased ? 'Leasing beenden' : 'Verkaufen'}</button></div></div>
+        <div class="row"><button data-act="service" data-arg="${p.id}" ${['idle', 'turn'].includes(p.phase) ? '' : 'disabled'}>Jetzt warten</button><button data-act="showmap" data-arg="${p.id}">Auf der Karte</button><button class="danger" data-act="sell" data-arg="${p.id}">${arm === 'sell' + p.id ? 'Wirklich?' : p.leased ? 'Leasing beenden' : 'Verkaufen'}</button></div></div>
         ${T.load ? `<div><h2>Fracht</h2><dl><dt>Nutzlast</dt><dd>${T.load} t</dd><dt>Gerade an Bord</dt><dd>${int(p.tons || 0)} t</dd></dl><p class="mut">Frachter lohnen sich vor allem auf langen Strecken. Flughäfen in Ostasien und am Golf schicken besonders viel Fracht.</p></div></div>` : `<div><h2>Kabine umbauen</h2><label for="biz" style="margin-top:0">Business <span class="val" id="bizv">${draft.biz} Sitze</span></label><input type="range" id="biz" min="0" max="${Math.floor(T.seats * 0.2)}" value="${draft.biz}" data-input="cab" data-arg="biz"><label for="fst">First <span class="val" id="fstv">${draft.first} Sitze</span></label><input type="range" id="fst" min="0" max="${T.seats > 300 ? Math.floor(T.seats * 0.04) : 0}" value="${draft.first}" data-input="cab" data-arg="first" ${T.seats > 300 ? '' : 'disabled'}>
         <p id="cabsum"><b>${seatsTxt(s)}</b><br>Umbau ${M(Sim.refitCost(p, s))}, dauert etwa einen halben Tag.</p><p class="mut">Businesssitze brauchen den Platz von gut zwei Ecositzen, Firstsitze den von vier. Beide lohnen sich vor allem auf langen Strecken. Die Kabinenansicht zeigt deinen Entwurf sofort.</p><button class="primary" id="refit" data-act="refit" data-arg="${p.id}" ${same ? 'disabled' : ''}>Umbauen</button>${p.pend ? '<p style="margin-top:8px">Ein Umbau ist nach der Landung eingeplant.</p>' : ''}</div></div>`}`;
     },
@@ -184,7 +210,7 @@
     },
     company() {
       const on = S.campaign > S.t;
-      const help = [['Geld verdienen', 'Teste beim Planen mehrere Ziele. Unter 600 km verlierst du Gäste an die Bahn, zwischen 1.000 und 3.000 km läuft es mit A320 und 737 am besten, darüber mit Großraumjets.'], ['Slots', 'Jeder Flughafen erlaubt dir nur eine bestimmte Zahl Starts am Tag. Mehr bekommst du durch Slotkauf, den Ausbau deiner Station oder größere Flugzeuge.'], ['Preise', 'Sind deine Flüge immer voll, sind die Tickets zu billig. „Beste Preise setzen“ rechnet das für dich aus.'], ['Drehkreuz', 'Viele Strecken am selben Flughafen bringen Umsteiger: bis zu 42 % mehr Gäste.'], ['Partner und Übernahmen', 'Unter „Ziele“ kannst du ab Ruf 60 Partner gewinnen und später Konkurrenten kaufen.'], ['Selbst landen', 'Auf der Seite jedes Flugzeugs. Die erste Landung am Tag bringt Geld und Ruf.'], ['Tasten', 'Leertaste Pause, 1 bis 4 Tempo, Esc zurück zur Karte.']];
+      const help = [['Geld verdienen', 'Teste beim Planen mehrere Ziele. Unter 600 km verlierst du Gäste an die Bahn, zwischen 1.000 und 3.000 km läuft es mit A320 und 737 am besten, darüber mit Großraumjets.'], ['Slots', 'Jeder Flughafen erlaubt dir nur eine bestimmte Zahl Starts am Tag. Mehr bekommst du durch Slotkauf, den Ausbau deiner Station oder größere Flugzeuge.'], ['Preise', 'Sind deine Flüge immer voll, sind die Tickets zu billig. „Beste Preise setzen“ rechnet das für dich aus.'], ['Drehkreuz', 'Viele Strecken am selben Flughafen bringen Umsteiger: bis zu 42 % mehr Gäste.'], ['Partner und Übernahmen', 'Unter „Ziele“ kannst du ab Ruf 60 Partner gewinnen und später Konkurrenten kaufen.'], ['Freie Flugzeuge', 'Unter „Flotte“ setzt ein Klick alle freien Flugzeuge dort ein, wo sie am meisten verdienen. Jedes Flugzeug schlägt dir auch selbst seine beste Strecke vor.'], ['Tasten', 'Leertaste Pause, 1 bis 4 Tempo, Esc zurück zur Karte.']];
       return head(esc(S.name), `${int(S.total.flights)} Flüge, ${int(S.total.pax)} Passagiere, ${int(S.total.tons)} t Fracht, ${int(S.total.co2)} t CO₂ seit Gründung. Pünktlichkeit ${pc(S.punct ?? 0.85)}.`)
         + `<div class="two"><div><h2>Betrieb</h2><label for="srv">Bordservice <span class="val" id="srvv">${['Einfach', 'Normal', 'Premium'][S.service - 1]}</span></label><input type="range" id="srv" min="1" max="3" value="${S.service}" data-input="srv"><p class="mut">Besserer Service hebt den Ruf und die Nachfrage, kostet aber je Gast.</p>
         <label for="saf">Nachhaltiger Treibstoff <span class="val" id="safv">${pc(S.saf)}</span></label><input type="range" id="saf" min="0" max="50" step="5" value="${S.saf * 100}" data-input="saf"><p class="mut">Senkt den CO₂-Ausstoß und hebt den Ruf. Bei 50 % kostet Treibstoff 80 % mehr.</p>
@@ -207,6 +233,7 @@
     const act = document.activeElement?.id, pan = $('panel'), sh = $('sheet'); chrome();
     const isMap = view === 'map', html = isMap ? sheetHtml() : '';
     if (isMap && sel && !html) sel = null;
+    if (isMap && plan && !plan.b) adviceT = -1e9;
     pan.hidden = isMap; if (isMap) pan.innerHTML = ''; else { const y = pan._v === view ? pan.scrollTop : 0; pan.innerHTML = `<div class="wrap">${VIEWS[view]()}</div>`; pan.scrollTop = y; } pan._v = view;
     const k = JSON.stringify([plan, sel]), y = sh._k === k ? sh.scrollTop : 0; sh.hidden = !html; sh.innerHTML = html; sh.scrollTop = y; sh._k = k;
     $('nav').querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -262,7 +289,9 @@
     job: id => done(Sim.acceptJob(S, +id), 'Auftrag angenommen.'), planjob: arg => { const [a, b] = arg.split('|'); go('map'); sel = null; plan = { a, b }; render(); map.frame(a, b); },
     research: id => done(Sim.research(S, id), 'Entwicklung gestartet.'), hedge: () => done(Sim.hedge(S), 'Festpreis gesichert.'),
     partner: n => S.partners.includes(n) ? twice('pa' + n, () => { done(Sim.partner(S, n)); }) : done(Sim.partner(S, n), `${n} ist jetzt dein Partner.`), take: n => twice('ta' + n, () => { done(Sim.takeover(S, n), `${n} gehört jetzt dir.`); }),
-    land: id => landing(byId(id)), again: () => landing(game.p), endland: () => { game = null; $('dialog').hidden = true; $('dialog').innerHTML = ''; render(); },
+    auto: () => { const m = Sim.autoAssign(S); toast(m.length ? `${m.length} Flugzeug${m.length > 1 ? 'e' : ''} eingesetzt: ${m.map(([p, r]) => `${p.reg} auf ${r.a} – ${r.b}`).join(', ')}` : 'Kein freies Flugzeug passt auf eine deiner Strecken.', m.length ? '' : 'bad'); render(); },
+    advice: i => { const a = adv[+i]; if (!a) return; if (a.act === 'auto') return ACT.auto(); if (a.plan) return ACT.planjob(a.plan.join('|')); if (a.route) return ACT.selroute(a.route); ACT.view(a.view); },
+    pickto: b => { plan = { a: plan?.a || S.hub, b }; render(); map.frame(plan.a, b); },
     newgame: () => twice('new', () => newGame()),
   };
   document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) ACT[b.dataset.act](b.dataset.arg); });
@@ -277,37 +306,21 @@
   });
   document.addEventListener('change', e => {
     const el = e.target; switch (el.dataset.change) {
-      case 'plana': case 'planb': { const n = { ...plan, [el.dataset.change[4]]: el.value }; if (n.a === n.b) toast('Start und Ziel sind gleich.', 'bad'); else { plan = n; map.frame(n.a, n.b); } render(); break; }
+      case 'plana': case 'planb': { const n = { ...plan, [el.dataset.change[4]]: el.value }; if (n.a === n.b) toast('Start und Ziel sind gleich.', 'bad'); else { plan = n; n.b ? map.frame(n.a, n.b) : map.focus(n.a, 3000); } render(); break; }
       case 'assign': done(Sim.assign(S, +el.dataset.arg, +el.value || null), el.value ? 'Einsatz geändert.' : 'Das Flugzeug parkt nach der Landung.'); break;
       case 'auto': route(el.dataset.arg).auto = el.checked; break; case 'nick': byId(el.dataset.arg).nick = el.value.trim(); break; // kein Neuzeichnen: sonst geht der Klick verloren, der das Feld verlässt
       case 'name': S.name = el.value.trim() || S.name; $('airline').textContent = S.name; break; case 'color': S.color = el.value; render();
     }
   });
   document.addEventListener('keydown', e => {
-    if (game) { if (e.key === 'Escape') ACT.endland(); else if ((e.key === ' ' || e.key === 'ArrowUp') && game.g.state === 'fly') { e.preventDefault(); hold = true; } return; }
     if (e.key === 'Enter' && e.target.matches?.('tr[data-act]')) return e.target.click();
     if (!playing || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input[type=text],textarea,select')) return;
     if (e.key === ' ' && !e.target.closest('button,input')) { e.preventDefault(); ACT.speed(speed ? 0 : ACT.last || 1); }
     else if (/^[0-4]$/.test(e.key)) ACT.speed(+e.key); else if (e.key === 'Escape') { if (view !== 'map') ACT.view('map'); else ACT.closesheet(); }
     if (speed) ACT.last = speed;
   });
-  document.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'ArrowUp') hold = false; });
-  addEventListener('blur', () => { hold = false; });
-  addEventListener('resize', () => playing && !game && render());
+  addEventListener('resize', () => playing && render());
 
-  // ---------- Landung selbst fliegen ----------
-  function landing(p) {
-    const code = p.phase === 'fly' ? p.to : p.at, A = Sim.ap(code), d = $('dialog'); hold = false; game = { p, code, g: Landing.create(Sim.weatherAt(S, A.lat, A.lon)), go: false };
-    d.hidden = false; d.innerHTML = `<div class="land"><div class="landtop"><b>Landung in ${A.city}</b><span id="lh" class="num"></span><button class="close" data-act="endland" aria-label="Schließen">×</button></div><canvas id="lc"></canvas><div class="in" id="lt"><p><b>Halten</b> zieht die Nase hoch, <b>Loslassen</b> lässt dich sinken. Zu lange ziehen kostet Tempo. Folge der gelben Linie: zwei weiße und zwei rote Lichter heißt genau richtig. Kurz vor dem Boden sanft ziehen.</p><button class="primary" id="lgo" style="width:100%">Anflug starten</button></div><button id="lup" class="primary" hidden>Nase hoch</button></div>`;
-    $('lgo').onclick = () => { game.go = true; $('lt').hidden = true; $('lup').hidden = false; }; $('lgo').focus();
-    for (const el of [$('lup'), $('lc')]) { el.onpointerdown = e => { e.preventDefault(); hold = true; }; el.oncontextmenu = e => e.preventDefault(); }
-  }
-  for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { hold = false; });
-  function playLanding(dt) {
-    const { g, p, code } = game, was = g.state; if (game.go) for (let i = 0; i < 4; i++) Landing.step(g, hold, dt / 4);
-    Landing.draw($('lc'), S, Sim.ty(p), g, code); $('lh').textContent = `${int(g.h)} m, sinkt ${Math.max(0, -g.vs).toFixed(1).replace('.', ',')} m/s, ${int(g.v * 3.6)} km/h${g.v < 58 && g.state === 'fly' ? ' ZU LANGSAM' : ''}`;
-    if (g.state === 'done' && was !== 'done') { const pay = Sim.landed(S, g.score); $('lup').hidden = true; $('lt').hidden = false; $('lt').innerHTML = `<h1>${g.score} Punkte</h1><p style="margin-top:8px">${g.text}${g.touch ? ` Aufgesetzt mit ${Math.abs(g.touch.vs).toFixed(1).replace('.', ',')} m/s.` : ''} ${pay ? `Prämie ${M(pay)}.` : g.score ? 'Die Prämie gibt es nur für die erste Landung am Tag.' : ''} Bestwert ${S.landing.best}.</p><div class="row"><button class="primary grow" data-act="again">Noch einmal</button><button class="grow" data-act="endland">Fertig</button></div>`; }
-  }
 
   // ---------- Neues Spiel und Speichern ----------
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* Speicher gesperrt: Spiel läuft weiter */ } }
@@ -337,13 +350,12 @@
   }
   function frame(now) {
     const dt = Math.min(0.1, (now - prev) / 1000); prev = now;
-    if (game) playLanding(dt);
-    if (playing && speed && !game) { Sim.step(S, dt * SPEEDS[speed]); if (S.over) gameOver(); }
+    if (playing && speed) { Sim.step(S, dt * SPEEDS[speed]); if (S.over) gameOver(); }
     const p = view === 'plane' ? byId(planeId) : sel?.kind === 'plane' ? byId(sel.id) : null, intro = !playing && $('intro');
     if (!calm && (speed || intro)) { clock += dt; if (intro || p?.phase === 'fly') scroll += dt * 420; }
     if (view === 'map') map.draw(S, { sel, plan, anim: !calm && speed > 0 }, dt);
-    if (!game) scenes();
-    if (now - liveT > 250) { liveT = now; live(); const d = Math.floor(S.t / Sim.DAY); if (playing && !game && d !== lastDay) { lastDay = d; save(); const a = document.activeElement; if (!pressing && !(a && /INPUT|SELECT|TEXTAREA/.test(a.tagName) && a.closest('#panel,#sheet')) && $('io')?.hidden !== false) render(); } }
+    scenes();
+    if (now - liveT > 250) { liveT = now; live(); const d = Math.floor(S.t / Sim.DAY); if (playing && d !== lastDay) { lastDay = d; save(); const a = document.activeElement; if (!pressing && !(a && /INPUT|SELECT|TEXTAREA/.test(a.tagName) && a.closest('#panel,#sheet')) && $('io')?.hidden !== false) render(); } }
     requestAnimationFrame(frame);
   }
   let pressing = false; addEventListener('pointerdown', () => { pressing = true; }, true); for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { setTimeout(() => { pressing = false; }, 60); }, true);

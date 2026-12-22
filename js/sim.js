@@ -177,7 +177,7 @@ const Sim = (() => {
     return S;
   }
   // Felder, die ältere Spielstände noch nicht haben
-  const extra = () => ({ slots: {}, tech: [], lab: null, wage: 1, morale: 70, hedge: null, partners: [], offers: [], jobs: [], jobsDone: 0, taken: 0, landing: { day: -1, best: 0 }, punct: 0.85 });
+  const extra = () => ({ slots: {}, tech: [], lab: null, wage: 1, morale: 70, hedge: null, partners: [], offers: [], jobs: [], jobsDone: 0, taken: 0, punct: 0.85 });
   const blank = () => ({ tickets: 0, cargo: 0, bonus: 0, fuel: 0, crew: 0, fees: 0, maint: 0, service: 0, lease: 0, admin: 0, interest: 0, marketing: 0, pax: 0, flights: 0, ontime: 0, tons: 0 });
   const INCOME = ['tickets', 'cargo', 'bonus'], COSTS = ['fuel', 'crew', 'fees', 'maint', 'service', 'lease', 'admin', 'interest', 'marketing'];
   const dayProfit = d => INCOME.reduce((s, k) => s + d[k], 0) - COSTS.reduce((s, k) => s + d[k], 0);
@@ -386,9 +386,60 @@ const Sim = (() => {
     for (const t of ['A20N', 'A20N', 'B38M', 'A21N', 'A339', 'B789', 'A359', 'B77W']) { const p = addPlane(S, t, { age: 4, cond: 80, wait: 60 }); p.at = p.from = p.to = r.hub; }
     news(S, `${name} gehört jetzt dir: 8 Flugzeuge und eine Station in ${ap(r.hub).city}.`, 'good'); return { ok: true };
   }
-  function landed(S, score) { // Ergebnis der selbst geflogenen Landung, einmal am Tag belohnt
-    const d = Math.floor(S.t / DAY), first = S.landing.day !== d; S.landing.best = Math.max(S.landing.best, score);
-    if (!first || score <= 0) return 0; S.landing.day = d; const pay = Math.round(score * 2500); book(S, 'bonus', pay); S.rep = Math.min(100, S.rep + score / 100); return pay;
+  // ---------- Beratung ----------
+  // Beste Ziele ab einem Flughafen: je Ziel der Typ mit dem höchsten Tagesgewinn
+  function suggest(S, from, n = 8, o = {}) {
+    const out = [];
+    for (const B of D.airports) {
+      if (B.code === from || S.routes.some(r => [r.a, r.b].includes(from) && [r.a, r.b].includes(B.code))) continue;
+      let best = null;
+      for (const T of D.types) {
+        if (T.load || canFly(T, from, B.code) || noSlot(S, T, from, B.code) || (o.idle && o.idle.type !== T.id)) continue;
+        const e = estimate(S, from, B.code, T, { owned: !!o.idle && !o.idle.leased, seats: o.idle?.seats });
+        if (!best || e.profit > best.e.profit) best = { T, e };
+      }
+      if (best) out.push({ to: B.code, type: best.T.id, profit: best.e.profit, load: best.e.load, km: dist(from, B.code), rivals: rivalCount(S, from, B.code, true) });
+    }
+    return out.sort((a, b) => b.profit - a.profit).slice(0, n);
+  }
+  // Freie Flugzeuge auf die Strecken setzen, auf denen sie am meisten verdienen; ab dem Standort, Leerflüge eingerechnet
+  function autoAssign(S) {
+    const moved = [];
+    for (const p of S.fleet.filter(p => !p.route && p.phase !== 'order').sort((a, b) => ty(b).seats - ty(a).seats)) {
+      let best = null;
+      for (const r of S.routes) {
+        const T = ty(p); if (canFly(T, r.a, r.b) || noSlot(S, T, r.a, r.b, p.id)) continue;
+        const e = estimate(S, r.a, r.b, T, { route: r, owned: !p.leased, seats: p.seats }), ferry = Math.min(dist(p.at, r.a), dist(p.at, r.b)) * T.burn * fuelPrice(S) * (p.at === r.a || p.at === r.b ? 0 : 1);
+        const v = e.profit * 7 - ferry; if (v > 0 && (!best || v > best.v)) best = { r, v };
+      }
+      if (best && assign(S, p.id, best.r.id).ok) moved.push([p, best.r]);
+    }
+    return moved;
+  }
+  // Hinweise auf Probleme und Chancen, wichtigste zuerst
+  function advice(S) {
+    const a = [], idle = S.fleet.filter(p => p.phase === 'idle');
+    if (S.cash < 0) a.push({ kind: 'bad', text: `Konto im Minus, Insolvenz in ${30 - S.debtDays} Tagen`, view: 'finance' });
+    if (idle.length) a.push({ kind: 'warn', text: `${idle.length} Flugzeug${idle.length > 1 ? 'e stehen' : ' steht'} ohne Einsatz herum`, view: 'fleet', act: 'auto' });
+    const bad = S.routes.filter(r => r.hist.length >= 3 && r.hist.slice(-3).every(v => v < 0) && S.fleet.some(p => p.route === r.id));
+    for (const r of bad.slice(0, 2)) a.push({ kind: 'warn', text: `${r.a} – ${r.b} verliert seit 3 Tagen Geld`, route: r.id });
+    const empty = S.routes.filter(r => !S.fleet.some(p => p.route === r.id)); if (empty.length) a.push({ kind: 'warn', text: `${empty.length} Strecke${empty.length > 1 ? 'n' : ''} ohne Flugzeug`, route: empty[0].id });
+    for (const r of S.routes) { const full = r.hist.length && r.seats && r.pax / r.seats > 0.93 && S.fleet.filter(p => p.route === r.id).length; if (full) { a.push({ kind: 'tip', text: `${r.a} – ${r.b} ist fast immer voll: Preise erhöhen oder Flugzeug dazu`, route: r.id }); break; } }
+    const worn = S.fleet.filter(p => p.cond < S.check + 5 && p.phase !== 'shop'); if (worn.length) a.push({ kind: 'tip', text: `${worn.length} Flugzeug${worn.length > 1 ? 'e gehen' : ' geht'} bald in die Wartung`, view: 'fleet' });
+    for (const j of S.jobs) if (j.until - S.t < 2 * DAY && j.done < j.need) a.push({ kind: 'warn', text: `Auftrag ${j.a} – ${j.b} läuft in ${Math.max(1, Math.round((j.until - S.t) / 60))} Stunden ab`, view: 'jobs' });
+    if (S.cash > 3e7 && !S.lab && S.tech.length < D.projects.length) a.push({ kind: 'tip', text: 'Geld für ein Entwicklungsprojekt ist da', view: 'tech' });
+    if (S.cash > 2e7 && S.routes.length < 12) { const best = suggest(S, S.hub, 1)[0]; if (best && best.profit > 3e4) a.push({ kind: 'tip', text: `Lohnendes Ziel ab ${S.hub}: ${ap(best.to).city}, etwa ${money(best.profit)} am Tag`, plan: [S.hub, best.to] }); }
+    if (S.loan && S.cash > S.loan * 3) a.push({ kind: 'tip', text: 'Du könntest deinen Kredit tilgen', view: 'finance' });
+    return a.slice(0, 5);
+  }
+  // Auslastung und Erweiterungsempfehlung für eine Strecke
+  function routePlan(S, r) {
+    const ps = S.fleet.filter(p => p.route === r.id), dem = demand(S, r.a, r.b, r.price), cap = [0, 0, 0], km = dist(r.a, r.b);
+    let rot = 0; for (const p of ps) { const n = rotations(S, ty(p), r.a, r.b); rot += n; p.seats.forEach((s, c) => { cap[c] += s * n; }); }
+    const demAll = dem[0] + dem[1] + dem[2], capAll = cap[0] + cap[1] + cap[2], ratio = capAll ? demAll / capAll : Infinity;
+    const T = ps.length ? ty(ps[0]) : null, more = T ? Math.max(0, Math.floor((demAll * 0.95 - capAll) / (T.seats * rotations(S, T, r.a, r.b)))) : 0;
+    const exp = T ? estimate(S, r.a, r.b, T, { route: r, owned: !ps[0].leased, seats: ps[0].seats }) : null;
+    return { rot, dem: demAll, cap: capAll, ratio, more, next: exp, fare: [0, 1, 2].map(c => fare(km, c) * r.price[c]), cost: ps.length ? sum(flightCost(S, ty(ps[0]), r.a, r.b, capAll / Math.max(1, rot))) : 0 };
   }
 
   // ---------- Ziele ----------
@@ -405,7 +456,6 @@ const Sim = (() => {
     { id: 'cont', text: 'Fliege Ziele in 15 Ländern an', cash: 5e6, val: S => new Set(S.routes.flatMap(r => [ap(r.a).country, ap(r.b).country])).size, max: 15 },
     { id: 'pax1m', text: 'Befördere 1 Million Passagiere', cash: 1e7, val: S => S.total.pax, max: 1e6 },
     { id: 'jumbo', text: 'Nimm einen Jumbo in Betrieb', cash: 5e6, val: S => S.fleet.filter(p => ty(p).cat === 'Jumbo' && p.flights).length, max: 1 },
-    { id: 'land80', text: 'Lande selbst mit mindestens 80 Punkten', cash: 1e6, val: S => S.landing.best, max: 80 },
     { id: 'job1', text: 'Erfülle einen Auftrag', cash: 1e6, val: S => S.jobsDone, max: 1 },
     { id: 'freight', text: 'Befördere 5.000 Tonnen mit Frachtern', cash: 3e6, val: S => S.total.tons, max: 5000 },
     { id: 'tech5', text: 'Schließe 5 Entwicklungen ab', cash: 5e6, val: S => S.tech.length, max: 5 },
@@ -546,7 +596,7 @@ const Sim = (() => {
   }
   return {
     DAY, MODES, GOALS, WX, INCOME, COSTS, setRng: f => { rng = f; }, clamp, date, ap, ty, dist, greatCircle, sun, sunAlt, fare, market, demand, rivalCount, wind, blockTime, turnTime, leaseDay, defaultSeats, makeSeats, canFly, estimate,
-    create, acquire, buyUsed, sell, assign, refit, refitCost, service, openRoute, closeRoute, routeCost, upgradeStation, campaign, campaignCost, borrow, creditLimit, worth, valueOf, weatherAt, step, dayProfit, progress, altitude, money, load, network, stationLvl, fuelPrice, cargoDemand, cargoRate, slotCap, slotsUsed, slotPrice, buySlots, noSlot, bestPrice, has, research, hedge, hedgePrice, jobText, acceptJob, partner, partnerCost, takeover, takeCost, landed,
+    create, acquire, buyUsed, sell, assign, refit, refitCost, service, openRoute, closeRoute, routeCost, upgradeStation, campaign, campaignCost, borrow, creditLimit, worth, valueOf, weatherAt, step, dayProfit, progress, altitude, money, load, network, stationLvl, fuelPrice, cargoDemand, cargoRate, slotCap, slotsUsed, slotPrice, buySlots, noSlot, bestPrice, has, research, hedge, hedgePrice, jobText, acceptJob, partner, partnerCost, takeover, takeCost, suggest, autoAssign, advice, routePlan,
   };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;

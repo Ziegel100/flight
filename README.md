@@ -19,7 +19,6 @@ Tasten: Leertaste Pause, `1`–`4` Tempo, `Esc` zurück zur Karte.
 - Wartung, Umbau, Leasing, Gebrauchtmarkt, Kredite, Werbung, nachhaltiger Treibstoff
 - Frachtflugzeuge, Slots je Flughafen, Aufträge mit Frist, Entwicklungsprojekte, Löhne und Stimmung, Kerosin zum Festpreis
 - Fünf Konkurrenten, die Partner werden oder übernommen werden können, dazu Ereignisse, Ziele und Rangliste
-- Landung zum Selbstfliegen
 
 Preise und Nachfrage sind für das Spiel ausbalanciert und keine echten Marktdaten.
 
@@ -31,7 +30,6 @@ Preise und Nachfrage sind für das Spiel ausbalanciert und keine echten Marktdat
 | `js/sim.js` | Simulation ohne DOM |
 | `js/map.js` | Weltkarte |
 | `js/scene.js` | Außenansicht, Cockpit, Kabine, Vorfeld |
-| `js/landing.js` | Landung zum Selbstfliegen |
 | `js/ui.js` | Oberfläche, Speichern |
 | `js/world.js` | Küsten, Grenzen, Seen, Flüsse, Namen, erzeugt von `tools/build-world.js` aus Natural Earth |
 | `assets/` | Relief, Meerestiefen, Stadtlichter, erzeugt von `tools/build-terrain.py` aus NASA- und Natural-Earth-Daten |

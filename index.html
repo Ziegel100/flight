@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Airline Simulator</title>
-<meta name="claude:search" content="Ein 2D-Airline-Simulator als Browserspiel, ein Tycoon im Stil klassischer Airline-Manager. Man eröffnet Strecken auf einer Weltkarte, least oder kauft Flugzeuge und sieht sie live fliegen: von außen, im Cockpit und in der Kabine, und kann selbst landen. Reliefkarte mit Tag, Nacht, Stadtlichtern und Wetter, gelbe Flughafenschilder.">
+<meta name="claude:search" content="Ein 2D-Airline-Simulator als Browserspiel, ein Tycoon im Stil klassischer Airline-Manager. Man eröffnet Strecken auf einer Weltkarte, least oder kauft Flugzeuge und sieht sie live fliegen: von außen, im Cockpit und in der Kabine. Reliefkarte mit Tag, Nacht, Stadtlichtern und Wetter, gelbe Flughafenschilder.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&display=swap">
@@ -22,7 +22,7 @@
 <main id="stage">
   <canvas id="map" aria-label="Weltkarte mit Flughäfen, Strecken und Flugzeugen"></canvas>
   <div id="mapui">
-    <button id="goal" data-act="view" data-arg="goals"></button>
+    <div class="left"><button id="goal" data-act="view" data-arg="goals"></button><div id="advice"></div></div>
     <div id="banner" hidden></div>
     <div class="tools">
       <button data-act="zoom" data-arg="1.6" aria-label="Vergrößern">+</button>
@@ -43,7 +43,6 @@
 <script src="js/sim.js"></script>
 <script src="js/map.js"></script>
 <script src="js/scene.js"></script>
-<script src="js/landing.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>
