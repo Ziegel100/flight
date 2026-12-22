@@ -231,6 +231,7 @@ const Sim = (() => {
       const r = S.routes.find(x => x.id === routeId); if (!r) return fail('Strecke nicht gefunden.');
       const why = canFly(ty(p), r.a, r.b) || (p.route === routeId ? '' : noSlot(S, ty(p), r.a, r.b, id)); if (why) return fail(why + '.');
     }
+    if (routeId && p.route === routeId) return { ok: true }; // sonst würde eine Verspätung neu gewürfelt
     p.route = routeId || null; p.held = false;
     if (p.phase === 'idle' && p.route) { p.phase = 'turn'; p.t0 = S.t; p.t1 = S.t + 15; }
     else if (p.phase === 'turn' && !p.route) p.phase = 'idle';
@@ -441,7 +442,7 @@ const Sim = (() => {
   // Freie Flugzeuge auf die Strecken setzen, auf denen sie am meisten verdienen; ab dem Standort, Leerflüge eingerechnet
   function autoAssign(S) {
     const moved = [];
-    for (const p of S.fleet.filter(p => !p.route && p.phase !== 'order').sort((a, b) => ty(b).seats - ty(a).seats)) {
+    for (const p of S.fleet.filter(p => !p.route).sort((a, b) => ty(b).seats - ty(a).seats)) {
       let best = null;
       for (const r of S.routes) {
         const T = ty(p); if (canFly(T, r.a, r.b) || noSlot(S, T, r.a, r.b, p.id)) continue;

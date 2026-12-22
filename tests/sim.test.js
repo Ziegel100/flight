@@ -146,3 +146,8 @@ test('Allianzmitglieder zählen als Partner, Konkurrenten wachsen maßvoll', () 
   const S = fresh(); S.alliance = 'Horizon'; assert.ok(Sim.GOALS.find(g => g.id === 'ally').val(S) >= 1); S.cash = 1e12;
   const avg = () => S.rivals.reduce((s, r) => s + r.value, 0) / S.rivals.length, a = avg(); Sim.step(S, 5 * 365 * Sim.DAY); assert.ok(avg() > a && avg() < a * 4, String(avg() / a));
 });
+
+test('Bestellte Flugzeuge lassen sich einsetzen, erneutes Zuweisen ändert nichts', () => {
+  const S = fresh(); S.cash = 1e9; const r = Sim.openRoute(S, 'FRA', 'JFK').route, p = Sim.acquire(S, 'A359', 'lease').plane; Sim.autoAssign(S); assert.equal(p.phase, 'order'); assert.equal(p.route, r.id);
+  Sim.step(S, Sim.DAY); assert.ok(p.flights > 0); p.held = true; assert.ok(Sim.assign(S, p.id, r.id).ok); assert.equal(p.held, true);
+});
