@@ -120,3 +120,29 @@ test('Allianzen: Beitritt, Gründung, Einladung, Nachrüsten alter Stände', () 
   const old = JSON.parse(JSON.stringify(S)); old.rivals = old.rivals.slice(0, 5); delete old.alliance; delete old.gone; const L = Sim.load(old); assert.equal(L.rivals.length, 15); assert.ok(L.rivals.every(r => r.routes.length));
   Sim.step(S, 10 * Sim.DAY); assert.ok(S.days.at(-1).admin > 0);
 });
+
+test('Freie Namen mit Sonderzeichen überstehen Speichern und Laden', () => {
+  const S = fresh(); S.cash = 1e9; S.rep = 80; S.fleet[0].nick = 'Max & "Moritz" <3'; assert.ok(Sim.foundAlliance(S, 'Air & Co').ok); S.rivals[0].alliance = 'Air & Co';
+  const L = Sim.load(JSON.stringify(S)); assert.equal(L.fleet[0].nick, S.fleet[0].nick); assert.equal(L.alliance, 'Air & Co');
+  S.fleet[0].reg = '<img>'; assert.throws(() => Sim.load(JSON.stringify(S)));
+});
+test('Kein Gewinn ohne Risiko: Charter, Gebrauchthandel, Übernahme', () => {
+  for (const T of DATA.types) assert.ok(Sim.charterRate({ type: T.id, age: 0 }) < Sim.leaseDay(T), T.id);
+  const S = fresh(); S.cash = 1e11; S.decision = { id: 'haendler' }; Sim.decide(S, 'a');
+  while (S.used.length) { const pr = S.used[0].price; assert.ok(Sim.valueOf(Sim.buyUsed(S, 0).plane) < pr); }
+  for (const r of [...S.rivals]) { const n = S.fleet.length, c = Sim.takeCost(r); assert.ok(Sim.takeover(S, r.name).ok); const got = S.fleet.slice(n); assert.ok(got.length > 0); assert.ok(got.reduce((s, p) => s + Sim.valueOf(p), 0) < c, r.name); }
+});
+test('Streckenergebnis enthält das Leasing, Dividende erst nach allen Kosten', () => {
+  const S = fresh(), r = Sim.openRoute(S, 'FRA', 'MAD').route, p = S.fleet[0]; S.shares = 0.4; S.loan = 1e7; Sim.assign(S, p.id, r.id); Sim.step(S, Sim.DAY - S.t % Sim.DAY);
+  const e = p.earned; Sim.step(S, Sim.DAY); assert.ok(Math.abs(r.hist.at(-1) - (p.earned - e - Sim.leaseDay(Sim.ty(p)))) < 2);
+  Sim.step(S, 5 * Sim.DAY); const d = S.days.at(-1), before = Sim.dayProfit(d) + d.dividend; assert.ok(d.dividend > 0 && d.bonus === 0); assert.ok(Math.abs(d.dividend - before * 0.4) < 1);
+});
+test('Lange Leerflüge brauchen Tankstopps', () => {
+  const S = fresh(); S.cash = 1e9; const r = Sim.openRoute(S, 'SYD', 'BNE').route, p = Sim.acquire(S, 'AT76', 'lease', { route: r.id }).plane;
+  while (p.phase !== 'fly') Sim.step(S, 5); assert.equal(p.stops, Math.ceil(Sim.dist('FRA', p.to) / 1500) - 1); assert.ok(p.t1 - p.t0 > Sim.blockTime(Sim.ty(p), 'FRA', p.to) + 500);
+  Sim.step(S, 5 * Sim.DAY); assert.equal(p.stops, 0);
+});
+test('Allianzmitglieder zählen als Partner, Konkurrenten wachsen maßvoll', () => {
+  const S = fresh(); S.alliance = 'Horizon'; assert.ok(Sim.GOALS.find(g => g.id === 'ally').val(S) >= 1); S.cash = 1e12;
+  const avg = () => S.rivals.reduce((s, r) => s + r.value, 0) / S.rivals.length, a = avg(); Sim.step(S, 5 * 365 * Sim.DAY); assert.ok(avg() > a && avg() < a * 4, String(avg() / a));
+});

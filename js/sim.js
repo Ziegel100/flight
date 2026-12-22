@@ -196,7 +196,8 @@ const Sim = (() => {
     };
     S.fleet.push(p); return p;
   }
-  const valueOf = p => p.leased ? 0 : ty(p).price * 1e6 * 0.88 * 0.94 ** p.age * (0.7 + 0.3 * p.cond / 100);
+  // Gebraucht gekaufte Flugzeuge bringen nie mehr als 95 % ihres Kaufpreises (paid)
+  const valueOf = p => p.leased ? 0 : Math.min(ty(p).price * 1e6 * 0.88 * 0.94 ** p.age * (0.7 + 0.3 * p.cond / 100), p.paid ? p.paid * 0.95 : Infinity);
   function acquire(S, type, how, o = {}) {
     const T = D.byType[type], pr = how === 'lease' ? leaseDay(T) * 30 : T.price * 1e6;
     if (S.cash < pr) return fail(`Dafür fehlen ${money(pr - S.cash)}.`);
@@ -211,7 +212,7 @@ const Sim = (() => {
     const u = S.used[i]; if (!u) return fail('Angebot nicht mehr verfügbar.');
     if (S.cash < u.price) return fail(`Dafür fehlen ${money(u.price - S.cash)}.`);
     S.cash -= u.price; S.used.splice(i, 1);
-    const p = addPlane(S, u.type, { age: u.age, cond: u.cond, wait: 360 });
+    const p = addPlane(S, u.type, { age: u.age, cond: u.cond, wait: 360 }); p.paid = u.price;
     news(S, `Gebrauchte ${D.byType[u.type].name} (${p.reg}) gekauft.`);
     return { ok: true, plane: p };
   }
@@ -245,7 +246,7 @@ const Sim = (() => {
     return { ok: true };
   }
   const refitCost = (p, s) => 6000 * Math.abs(s[0] - p.seats[0]) * 0.2 + 22000 * Math.abs(s[1] - p.seats[1]) + 60000 * Math.abs(s[2] - p.seats[2]);
-  const charterRate = T => leaseDay(T) * 1.4 + T.seats * 25;
+  const charterRate = p => leaseDay(ty(p)) * 0.85 * Math.max(0.3, 0.94 ** p.age); // unter der Leasingrate, sonst wäre Leasen und Verchartern Gewinn ohne Risiko
   function charter(S, id, days = 7) { // freies Flugzeug an andere vermieten
     const p = S.fleet.find(x => x.id === id); if (!p) return fail('Flugzeug nicht gefunden.');
     if (p.phase !== 'idle' || p.route) return fail('Nur freie Flugzeuge am Boden lassen sich verchartern.');
@@ -417,8 +418,9 @@ const Sim = (() => {
     const c = takeCost(r); if (S.cash < c) return fail(`Dafür fehlen ${money(c - S.cash)}.`);
     S.cash -= c; S.rivals = S.rivals.filter(x => x !== r); S.gone.push(name); S.partners = S.partners.filter(x => x !== name); S.taken++;
     S.stations[r.hub] = Math.max(2, stationLvl(S, r.hub)); S.slots[r.hub] = (S.slots[r.hub] || 0) + 20;
-    for (const t of ['A20N', 'A20N', 'B38M', 'A21N', 'A339', 'B789', 'A359', 'B77W']) { const p = addPlane(S, t, { age: 4, cond: 80, wait: 60 }); p.at = p.from = p.to = r.hub; }
-    news(S, `${name} gehört jetzt dir: 8 Flugzeuge und eine Station in ${ap(r.hub).city}.`, 'good'); return { ok: true };
+    let left = c * 0.75, n = 0; // Flotte passend zum Kaufpreis, damit sich Kaufen und Ausschlachten nicht lohnt
+    for (const t of ['A20N', 'A20N', 'B38M', 'A21N', 'A339', 'B789', 'A359', 'B77W']) { const p = addPlane(S, t, { age: 4, cond: 80, wait: 60 }), v = valueOf(p); if (v > left) { S.fleet.pop(); continue; } left -= v; n++; p.at = p.from = p.to = r.hub; }
+    news(S, `${name} gehört jetzt dir: ${n} Flugzeug${n === 1 ? '' : 'e'} und eine Station in ${ap(r.hub).city}.`, 'good'); return { ok: true };
   }
   // ---------- Beratung ----------
   // Beste Ziele ab einem Flughafen: je Ziel der Typ mit dem höchsten Tagesgewinn
@@ -528,7 +530,7 @@ const Sim = (() => {
     { id: 'job1', text: 'Erfülle einen Auftrag', cash: 1e6, val: S => S.jobsDone, max: 1 },
     { id: 'freight', text: 'Befördere 5.000 Tonnen mit Frachtern', cash: 3e6, val: S => S.total.tons, max: 5000 },
     { id: 'tech5', text: 'Schließe 5 Entwicklungen ab', cash: 5e6, val: S => S.tech.length, max: 5 },
-    { id: 'ally', text: 'Gewinne einen Partner', cash: 3e6, val: S => S.partners.length, max: 1 },
+    { id: 'ally', text: 'Gewinne einen Partner, auch über eine Allianz', cash: 3e6, val: S => S.partners.length || (S.alliance ? members(S, S.alliance).length : 0), max: 1 },
     { id: 'fleet50', text: 'Betreibe 50 Flugzeuge', cash: 2e7, val: S => S.fleet.length, max: 50 },
     { id: 'take', text: 'Übernimm eine andere Airline', cash: 2.5e7, val: S => S.taken, max: 1 },
     { id: 'ally2', text: 'Tritt einer Allianz bei oder gründe eine', cash: 4e6, val: S => S.alliance ? 1 : 0, max: 1 },
@@ -567,7 +569,8 @@ const Sim = (() => {
     const w = r.wait[p.at === r.a ? 0 : 1], km = dist(p.from, to);
     p.pax = ferry ? [0, 0, 0] : p.seats.map((s, c) => { const n = Math.floor(Math.min(s, w[c] * (0.9 + rng() * 0.1))); w[c] -= n; return n; });
     const pax = p.pax[0] + p.pax[1] + p.pax[2];
-    const cost = flightCost(S, T, p.from, to, pax, 1 + p.age * 0.04);
+    p.stops = ferry ? Math.max(0, Math.ceil(km / T.range) - 1) : 0; // Leerflüge über die Reichweite hinaus brauchen Tankstopps
+    const cost = flightCost(S, T, p.from, to, pax, 1 + p.age * 0.04); cost.fees += p.stops * T.seats * 5.5;
     const dir = p.from === r.a ? 0 : 1, tons = ferry || !T.load ? 0 : Math.min(T.load, r.cw[dir]); r.cw[dir] -= tons; p.tons = tons;
     const tick = p.pax.reduce((s, n, c) => s + n * fare(km, c) * r.price[c], 0) * yieldF(S), cargo = ferry ? 0 : T.load ? tons * cargoRate(km) : cargoRev(S, T, km) * (0.8 + rng() * 0.4);
     for (const k in cost) book(S, k, cost[k]);
@@ -575,7 +578,7 @@ const Sim = (() => {
     p.last = tick + cargo - sum(cost); p.earned += p.last;
     r.pax += pax; r.seats += p.seats[0] + p.seats[1] + p.seats[2]; r.rev += tick + cargo; r.cost += sum(cost); r.flights++; r.day += p.last;
     if (ferry) { r.flights--; r.seats -= p.seats[0] + p.seats[1] + p.seats[2]; }
-    p.t0 = p.t1; p.t1 = p.t0 + blockTime(T, p.from, to);
+    p.t0 = p.t1; p.t1 = p.t0 + blockTime(T, p.from, to) + p.stops * 60;
     S.today.pax += pax; S.today.flights++; S.today.tons += tons; S.total.tons += tons; r.tons = (r.tons || 0) + tons; r.cap = (r.cap || 0) + (ferry ? 0 : T.load || 0);
     if (!ferry) jobProgress(S, p, pax, tons);
     S.total.co2 += T.burn * km * 3.16 / 1000 * (1 - 0.8 * S.saf);
@@ -599,10 +602,11 @@ const Sim = (() => {
   }
   function endOfDay(S) {
     if (S.today.flights) S.punct = S.punct * 0.9 + S.today.ontime / S.today.flights * 0.1;
-    for (const p of S.fleet) { if (p.leased && p.phase !== 'order') book(S, 'lease', leaseDay(ty(p))); if (p.phase === 'charter') book(S, 'charter', charterRate(ty(p))); p.age += 1 / 365; }
-    if (S.shares) book(S, 'dividend', Math.max(0, dayProfit(S.today)) * S.shares);
+    for (const p of S.fleet) { if (p.leased && p.phase !== 'order') { const v = leaseDay(ty(p)), r = p.phase !== 'charter' && S.routes.find(x => x.id === p.route); book(S, 'lease', v); if (r) { r.day -= v; r.cost += v; } } if (p.phase === 'charter') book(S, 'charter', charterRate(p)); p.age += 1 / 365; }
     book(S, 'admin', 2500 + S.fleet.length * (900 + S.fleet.length * 45) + Object.values(S.stations).reduce((s, l) => s + [0, 900, 4500, 16000][l], 0));
     book(S, 'interest', S.loan * 0.07 / 365);
+    if (S.alliance) book(S, 'admin', allianceFee(S));
+    if (S.shares) book(S, 'dividend', Math.max(0, dayProfit(S.today)) * S.shares); // erst nach allen Kosten
     for (const r of S.routes) { r.hist.push(Math.round(r.day)); if (r.hist.length > 30) r.hist.shift(); r.day = 0; }
     checkGoals(S);
     S.days.push({ ...S.today, t: S.t, cash: S.cash, fp: S.fuel }); if (S.days.length > 365) S.days.shift(); S.today = blank();
@@ -626,7 +630,7 @@ const Sim = (() => {
     }
     for (const r of S.rivals) {
       const shared = r.routes.filter(q => S.routes.some(x => q.includes(x.a) && q.includes(x.b))).length, grow = { Billig: 0.03, Regional: 0.02, Premium: 0.02, Langstrecke: 0.025 }[r.style] || 0.02;
-      r.value *= 1 + (rng() - 0.38) * 0.006 - (ally(S, r) ? 0 : shared * 0.0004) + (r.alliance ? 0.0002 : 0);
+      r.value *= 1 + (rng() - 0.47) * 0.006 - (ally(S, r) ? 0 : shared * 0.0002) + (r.alliance ? 0.00005 : 0);
       if (rng() < grow - 0.02) growRival(S, r);
       if (S.routes.length > 4 && !ally(S, r) && rng() < 0.006 && r.routes.length < 40) { // Angriff auf eine lukrative Strecke
         const q = pick(S.routes);
@@ -635,7 +639,6 @@ const Sim = (() => {
       if (rng() < 0.02) { const x = growRival(S, r); if (x) { r.value += 6e6; if (!ally(S, r) && S.routes.some(q => [q.a, q.b].includes(x[0]) && [q.a, q.b].includes(x[1]))) news(S, `${r.name} fliegt jetzt auch ${x[0]} – ${x[1]} und greift dich an.`, 'bad'); } }
     }
     rivalFate(S);
-    if (S.alliance) book(S, 'admin', allianceFee(S));
     if (date(S.t).getUTCDay() === 1) { refreshUsed(S); refreshOffers(S); }
     S.debtDays = S.cash < 0 ? S.debtDays + 1 : 0;
     if (S.debtDays === 1) news(S, 'Konto im Minus! Nach 30 Tagen im Minus ist die Airline insolvent.', 'bad');
@@ -662,9 +665,10 @@ const Sim = (() => {
     const a = Math.abs(v), s = v < 0 ? '−' : '', f = (x, d) => x.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
     return s + (a >= 1e9 ? f(a / 1e9, 2) + ' Mrd. $' : a >= 1e6 ? f(a / 1e6, a >= 1e8 ? 0 : 1) + ' Mio. $' : a >= 1e4 ? f(a / 1e3, 0) + ' Tsd. $' : f(a, 0) + ' $');
   }
+  const FREE = ['name', 'text', 'nick', 'alliance', 'own']; // frei wählbare Texte: beliebige Zeichen, die Oberfläche maskiert sie
   function load(json) { // geprüftes Laden mit Ergänzung alter Spielstände; wirft bei unbrauchbaren Daten
     const bad = () => { throw Error('Ungültiger Spielstand'); };
-    const S = JSON.parse(typeof json === 'string' ? json : JSON.stringify(json), (k, v) => { if (typeof v === 'string' && k !== 'name' && k !== 'text' && /[<>"&]/.test(v)) bad(); return v; });
+    const S = JSON.parse(typeof json === 'string' ? json : JSON.stringify(json), (k, v) => { if (typeof v === 'string' && !FREE.includes(k) && /[<>"&]/.test(v)) bad(); return v; });
     const num = (...v) => v.every(Number.isFinite), arr = (...v) => v.every(Array.isArray);
     if (!S || S.v !== 1 || !arr(S.fleet, S.routes, S.rivals, S.events, S.weather, S.news, S.days, S.goals, S.used) || !num(S.cash, S.t, S.seq, S.loan, S.rep, S.fuel) || !ap(S.hub) || !/^#[0-9a-f]{6}$/i.test(S.color) || !S.mode || !S.today || !S.total || !S.stations) bad();
     if (S.fleet.some(p => !ty(p) || !ap(p.at) || !ap(p.from) || !ap(p.to) || !num(p.id, p.t0, p.t1, p.cond, p.age) || !arr(p.seats, p.pax))) bad();
