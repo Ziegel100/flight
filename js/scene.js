@@ -42,11 +42,13 @@ const Scene = (() => {
     // Fenster und Türen
     const win = dark > 0.45 ? '#ffe39a' : '#2f4a58', rowsY = T.deck ? [-D * 0.27, D * 0.02] : [-D * 0.1], ws = Math.min(0.36, D * 0.1), step = L > 55 ? 1.15 : 0.95;
     g.fillStyle = win;
-    for (const y of rowsY) for (let x = x0 + D * (T.deck ? 2.6 : 3.4); x < x1 - D * (T.deck ? 1.15 : 1.9); x += step) if (Math.floor((x - x0) / step) % 13) { g.beginPath(); g.roundRect(x, y - ws * 0.65, ws, ws * 1.4, ws * 0.45); g.fill(); }
-    if (T.hump) for (let x = L * 0.12; x < x1 - D * 2.1; x += step) { g.beginPath(); g.roundRect(x, -D * 0.56, ws, ws * 1.4, ws * 0.45); g.fill(); }
+    if (!T.load) for (const y of rowsY) for (let x = x0 + D * (T.deck ? 2.6 : 3.4); x < x1 - D * (T.deck ? 1.15 : 1.9); x += step) if (Math.floor((x - x0) / step) % 13) { g.beginPath(); g.roundRect(x, y - ws * 0.65, ws, ws * 1.4, ws * 0.45); g.fill(); }
+    if (T.hump && !T.load) for (let x = L * 0.12; x < x1 - D * 2.1; x += step) { g.beginPath(); g.roundRect(x, -D * 0.56, ws, ws * 1.4, ws * 0.45); g.fill(); }
     g.strokeStyle = 'rgba(40,60,70,.5)'; g.lineWidth = 0.09;
     for (const x of [x1 - D * 1.7, x0 + D * 3]) { g.beginPath(); g.roundRect(x, -D * 0.27, Math.min(0.9, D * 0.24), D * 0.5, 0.15); g.stroke(); }
+    if (T.load) { g.lineWidth = 0.14; g.beginPath(); g.roundRect(L * 0.17, -D * 0.4, D * 0.95, D * 0.55, 0.2); g.stroke(); }
     const cy = T.hump ? -D * 0.3 : 0; poly([[x1 - D * 0.43, -D * 0.17 + cy], [x1 - D * 0.62, -D * 0.33 + cy], [x1 - D * 1.0, -D * 0.33 + cy], [x1 - D * 0.98, -D * 0.17 + cy]].map(p => T.hump ? [p[0] - D * 0.95, p[1]] : p), dark > 0.45 ? '#ffd98a' : '#1d3440');
+    if (T.load && !o.mini) { g.fillStyle = shade(color); g.font = `800 ${D * 0.34}px Overpass, "Segoe UI", sans-serif`; g.textBaseline = 'middle'; g.fillText('CARGO', x0 + D * 4, -D * 0.12); }
     if (o.name && !o.mini) { g.fillStyle = shade(color); const fs = D * 0.25; g.font = `800 ${fs}px Overpass, "Segoe UI", sans-serif`; g.textBaseline = 'middle'; g.textAlign = 'right'; g.fillText(o.name, x1 - D * (T.hump ? 2.6 : 2.0), T.deck ? -D * 0.13 : D * 0.14, L * 0.36); g.textAlign = 'left'; }
     // Triebwerke und Tragfläche
     const eng = (x, y, l, h) => { const q = g.createLinearGradient(0, y - h / 2, 0, y + h / 2); q.addColorStop(0, shade('#e9eef0')); q.addColorStop(1, shade('#8696a0')); poly([[x - l * 0.5, y - h * 0.24], [x - l * 0.72, y], [x - l * 0.5, y + h * 0.24]], shade('#5b6a72')); g.beginPath(); g.roundRect(x - l * 0.5, y - h / 2, l, h, [h * 0.35, h * 0.2, h * 0.2, h * 0.35]); g.fillStyle = q; g.fill(); rr(x + l * 0.36, y - h / 2, l * 0.14, h, h * 0.12, shade(color)); };
@@ -220,6 +222,7 @@ const Scene = (() => {
   // ---------- Kabine ----------
   function cabin(c, S, p, env, seats = p.seats) {
     const [g, W, H] = fit(c), T = Sim.ty(p), k = sky(g, W, H, { ...env, alt: 1, wx: null });
+    if (T.load) return hold(g, W, H, T, p);
     const abreast = [T.ab, T.ab > 6 ? 4 : T.ab > 4 ? 4 : 2, T.ab > 6 ? 4 : 2], pitch = [1, 1.75, 2.4], decks = T.deck ? 2 : 1;
     const rows = seats.map((n, i) => Math.ceil(n / abreast[i] / decks)), units = rows.reduce((s, n, i) => s + n * pitch[i], 0) + 5;
     const bh = H * (decks > 1 ? 0.43 : 0.62), u = W * 0.84 / units, onb = p.phase === 'fly' ? p.pax : [0, 0, 0], col = ['#2f7f92', '#7a4fa3', '#c79a1b'];
@@ -241,5 +244,15 @@ const Scene = (() => {
       }
     }
   }
-  return { plane, portrait, flightEnv, exterior, cockpit, cabin, airport };
+  function hold(g, W, H, T, p) { // Frachtraum mit Paletten
+    const y0 = H * 0.19, bh = H * 0.62, n = Math.max(6, Math.round(T.load / 4.2)), rows = T.load > 40 ? 2 : 1, cols = Math.ceil(n / rows), cw = W * 0.82 / cols, fill = p.phase === 'fly' ? (p.tons || 0) / T.load : 0;
+    g.beginPath(); g.moveTo(W * 0.985, y0); g.lineTo(W * 0.13, y0); g.bezierCurveTo(W * 0.05, y0, W * 0.012, y0 + bh * 0.28, W * 0.012, y0 + bh / 2); g.bezierCurveTo(W * 0.012, y0 + bh * 0.72, W * 0.05, y0 + bh, W * 0.13, y0 + bh); g.lineTo(W * 0.985, y0 + bh); g.closePath();
+    g.fillStyle = '#dfe4e4'; g.fill(); g.lineWidth = 5; g.strokeStyle = '#b9c6cb'; g.stroke();
+    for (let i = 0; i < rows * cols; i++) {
+      const x = W * 0.145 + Math.floor(i / rows) * cw, h = (bh - 24) / rows, y = y0 + 12 + (i % rows) * h; g.strokeStyle = '#9fb0b5'; g.lineWidth = 1.5; g.strokeRect(x + 2, y + 3, cw - 5, h - 6);
+      if (i / (rows * cols) >= fill) continue; const c = ['#b9814a', '#c79a5e', '#5f8c98', '#a86d3a'][Math.floor(noise(i + p.id + p.flights) * 4)];
+      g.fillStyle = c; g.beginPath(); g.roundRect(x + 5, y + 7, cw - 11, h - 14, 3); g.fill(); g.strokeStyle = 'rgba(255,255,255,.4)'; g.beginPath(); for (let q = 1; q < 3; q++) { g.moveTo(x + 5 + (cw - 11) * q / 3, y + 7); g.lineTo(x + 5 + (cw - 11) * q / 3, y + h - 7); } g.moveTo(x + 5, y + h / 2); g.lineTo(x + cw - 6, y + h / 2); g.stroke();
+    }
+  }
+  return { fit, backdrop, tarmac, terminal, groundGap, plane, portrait, flightEnv, exterior, cockpit, cabin, airport };
 })();

@@ -48,3 +48,57 @@ test('Speichern und Laden, defekte Stände werden abgelehnt', () => {
 test('Wer dauerhaft im Minus ist, geht insolvent', () => {
   const S = fresh(); S.cash = -1e6; Sim.step(S, 40 * Sim.DAY); assert.ok(S.over);
 });
+
+test('Kennzeichen sind eindeutig', () => {
+  const S = fresh(); S.cash = 1e12; for (let i = 0; i < 300; i++) Sim.acquire(S, 'AT76', 'lease');
+  assert.equal(new Set(S.fleet.map(p => p.reg)).size, 301);
+});
+test('Slots begrenzen den Verkehr und lassen sich kaufen', () => {
+  const S = fresh(); S.cash = 1e12; const r = Sim.openRoute(S, 'FRA', 'INN').route; let n = 0;
+  while (Sim.acquire(S, 'AT76', 'lease', { route: r.id }).ok) n++;
+  assert.ok(n > 0 && n < 10); assert.ok(Sim.slotsUsed(S, 'INN') <= Sim.slotCap(S, 'INN'));
+  Sim.buySlots(S, 'INN'); assert.ok(Sim.acquire(S, 'AT76', 'lease', { route: r.id }).ok);
+});
+test('Frachter fliegen Tonnen statt Gäste und verdienen Geld', () => {
+  const S = fresh(); S.cash = 1e9; const r = Sim.openRoute(S, 'FRA', 'HKG').route; assert.ok(r);
+  Sim.closeRoute(S, r.id); const q = Sim.openRoute(S, 'FRA', 'DXB').route, p = Sim.acquire(S, 'B77F', 'lease', { route: q.id }).plane; Sim.step(S, 20 * Sim.DAY);
+  assert.ok(q.tons > 100); assert.equal(q.pax, 0); assert.ok(p.earned > 0);
+});
+test('Prognose zieht vorhandene Flugzeuge ab', () => {
+  const S = fresh(); S.cash = 1e9; const r = Sim.openRoute(S, 'FRA', 'LHR').route, T = DATA.byType.A21N, one = Sim.estimate(S, 'FRA', 'LHR', T, { route: r }).profit;
+  Sim.acquire(S, 'A21N', 'lease', { route: r.id }); assert.ok(Sim.estimate(S, 'FRA', 'LHR', T, { route: r }).profit < one);
+});
+test('Entwicklung wirkt nach Abschluss', () => {
+  const S = fresh(); S.cash = 1e8; assert.ok(Sim.research(S, 'winglet').ok); assert.equal(Sim.research(S, 'app').ok, false);
+  Sim.step(S, 11 * Sim.DAY); assert.ok(Sim.has(S, 'winglet')); assert.equal(S.lab, null);
+});
+test('Auftrag wird erfüllt und bezahlt', () => {
+  const S = fresh(); const r = Sim.openRoute(S, 'FRA', 'MAD').route; Sim.assign(S, S.fleet[0].id, r.id);
+  S.jobs = [{ id: 1, kind: 'pax', a: 'MAD', b: 'FRA', need: 500, done: 0, days: 10, pay: 1e6, who: 'x', until: S.t + 10 * Sim.DAY }];
+  Sim.step(S, 5 * Sim.DAY); assert.equal(S.jobsDone, 1); assert.equal(S.jobs.length, 0);
+});
+test('Partner und Übernahme', () => {
+  const S = fresh(); S.cash = 5e9; S.rep = 70; const d = Sim.demand(S, 'FRA', 'CPH')[0];
+  assert.ok(Sim.partner(S, 'Nordwind Air').ok); assert.ok(Sim.demand(S, 'FRA', 'CPH')[0] > d);
+  assert.ok(Sim.takeover(S, 'Nordwind Air').ok); assert.equal(S.rivals.length, 4); assert.equal(S.partners.length, 0); assert.equal(S.fleet.length, 9); Sim.step(S, 5 * Sim.DAY);
+});
+test('Alte Spielstände ohne neue Felder laden und laufen weiter', () => {
+  const S = fresh(); const r = Sim.openRoute(S, 'FRA', 'MAD').route; Sim.assign(S, S.fleet[0].id, r.id); Sim.step(S, 2 * Sim.DAY);
+  for (const k of ['slots', 'tech', 'lab', 'wage', 'morale', 'hedge', 'partners', 'offers', 'jobs', 'jobsDone', 'taken', 'landing', 'punct']) delete S[k];
+  for (const q of S.routes) delete q.cw; delete S.total.tons; delete S.today.tons;
+  const L = Sim.load(JSON.stringify(S)); Sim.step(L, 30 * Sim.DAY); assert.ok(Number.isFinite(L.cash) && Number.isFinite(L.rep) && Number.isFinite(L.total.tons));
+});
+test('Dauerlauf: keine ungültigen Zahlen, Slots eingehalten', () => {
+  for (const s of [3, 11, 29]) {
+    const S = fresh({ hub: 'HKG' }, s); S.cash = 2e9;
+    for (const [b, t] of [['FRA', 'A359'], ['SIN', 'A20N'], ['HNL', 'B789'], ['PPT', 'A35K'], ['SYD', 'B77W'], ['PVG', 'B73F'], ['NRT', 'x']]) { if (t === 'x') continue; const r = Sim.openRoute(S, 'HKG', b).route; assert.ok(Sim.acquire(S, t, 'buy', { route: r.id }).ok, b); }
+    for (let i = 0; i < 200; i++) Sim.step(S, Sim.DAY + 7);
+    const walk = o => { for (const v of Object.values(o)) if (typeof v === 'number') assert.ok(Number.isFinite(v)); else if (v && typeof v === 'object') walk(v); }; walk(S); Sim.load(JSON.stringify(S));
+  }
+});
+test('Landung: Halten nach Gleitweg gibt viele Punkte, Loslassen keine', () => {
+  global.Sim = Sim; const L = require('../js/landing.js');
+  const fly = f => { const g = L.create(false, 1); for (let i = 0; i < 9000 && g.state !== 'done'; i++) L.step(g, f(g), 1 / 60); return g; };
+  assert.equal(fly(() => false).score, 0); assert.equal(fly(() => true).score, 0);
+  const g = fly(g => { const want = g.h < 16 ? -1.3 : -3.7 - L.glide(g) * 1.6; return g.vs < want; }); assert.ok(g.score > 75, `${g.score} ${JSON.stringify(g.touch)}`);
+});

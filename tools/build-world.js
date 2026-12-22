@@ -1,5 +1,6 @@
 // Erzeugt js/world.js aus world-atlas (Natural Earth, public domain).
-// Aufruf: node tools/build-world.js <pfad/countries-50m.json> <pfad/topojson-client.js>
+// Aufruf: node tools/build-world.js <countries-50m.json> <topojson-client.js> <ordner mit ne_*.json>
+// Der Ordner enthält die Natural-Earth-Dateien Seen, Flüsse, Länder (110m) und Meere als GeoJSON.
 const fs = require('fs'), path = require('path');
 const topo = JSON.parse(fs.readFileSync(process.argv[2]));
 const tj = require(path.resolve(process.argv[3]));
@@ -36,7 +37,20 @@ for (const poly of tj.feature(topo, topo.objects.land).features?.flatMap(f => f.
     const s = simplify(ring); if (s.length > 3) land.push(enc(s));
   }
 const borders = tj.mesh(topo, topo.objects.countries, (a, b) => a !== b).coordinates.map(l => enc(simplify(unwrap(l))));
+const ne = n => JSON.parse(fs.readFileSync(path.join(process.argv[4], n + '.json'))).features;
+const parts = g => g.type.startsWith('Multi') ? g.coordinates : [g.coordinates];
+const lakes = ne('ne_50m_lakes').filter(f => f.properties.scalerank <= 3).flatMap(f => parts(f.geometry).flat()).map(r => simplify(unwrap(r))).filter(r => r.length > 4).map(enc);
+const rivers = ne('ne_50m_rivers_lake_centerlines').filter(f => f.geometry && f.properties.scalerank <= 5).flatMap(f => parts(f.geometry)).map(r => simplify(unwrap(r))).filter(r => r.length > 2).map(enc);
+// Beschriftung: [Name, Länge, Breite, Rang]; kleiner Rang = wichtiger
+const r1 = v => Math.round(v * 10) / 10;
+const countries = ne('ne_110m_admin_0_countries').filter(f => f.properties.NAME_DE && f.properties.LABEL_Y > -56).map(({ properties: p }) => [p.NAME_DE, r1(p.LABEL_X), r1(p.LABEL_Y), p.LABELRANK]);
+const seas = ne('ne_50m_geography_marine_polys').filter(f => f.properties.name_de && f.properties.scalerank <= 3).map(f => {
+  const big = parts(f.geometry).map(q => q[0]).sort((a, b) => b.length - a.length)[0], x = big.map(q => q[0]), y = big.map(q => q[1]);
+  return [f.properties.name_de, r1((Math.min(...x) + Math.max(...x)) / 2), r1((Math.min(...y) + Math.max(...y)) / 2), f.properties.scalerank];
+}).filter(l => l[2] > -52 && l[2] < 80);
+const SHORT = { 'Volksrepublik China': 'China', 'Republik China': 'Taiwan', 'Vereinigtes Königreich': 'Großbritannien', 'Vereinigte Staaten': 'USA', 'Vereinigte Arabische Emirate': 'VAE' };
+for (const c of countries) c[0] = SHORT[c[0]] || c[0];
 fs.writeFileSync(path.join(__dirname, '../js/world.js'),
   '// Generiert von tools/build-world.js – Natural Earth 1:50m (public domain), delta-kodiert in 1/100 Grad.\n' +
-  `const WORLD = {\nland: ${JSON.stringify(land)},\nborders: ${JSON.stringify(borders)}\n};\nif (typeof module !== 'undefined') module.exports = WORLD;\n`);
-console.log(land.length, 'Ringe', borders.length, 'Grenzen');
+  `const WORLD = {\nland: ${JSON.stringify(land)},\nborders: ${JSON.stringify(borders)},\nlakes: ${JSON.stringify(lakes)},\nrivers: ${JSON.stringify(rivers)},\ncountries: ${JSON.stringify(countries)},\nseas: ${JSON.stringify(seas)}\n};\nif (typeof module !== 'undefined') module.exports = WORLD;\n`);
+console.log(land.length, 'Ringe', borders.length, 'Grenzen', lakes.length, 'Seen', rivers.length, 'Flüsse'); console.log(seas.map(x => x.join(' ')).join('; '));

@@ -160,6 +160,26 @@ GIG|Galeão|Rio de Janeiro|Brasilien|-22.81|-43.25|5|4000`.trim().split('\n').ma
     { id: 'B77W', name: 'Boeing 777-300ER', cat: 'Langstrecke', seats: 500, range: 13600, speed: 905, burn: 7.8, price: 145, rwy: 3050, turn: 95, ab: 10, len: 73.9, dia: 6.2, eng: 'wing' },
     { id: 'B748', name: 'Boeing 747-8', cat: 'Jumbo', seats: 600, range: 14300, speed: 915, burn: 9.8, price: 165, rwy: 3100, turn: 110, ab: 10, len: 76.3, dia: 6.5, eng: 'quad', hump: 1 },
     { id: 'A388', name: 'Airbus A380-800', cat: 'Jumbo', seats: 850, range: 14800, speed: 905, burn: 12.2, price: 215, rwy: 2900, turn: 130, ab: 10, len: 72.7, dia: 8.4, eng: 'quad', deck: 1 },
+    // Frachter: load = Nutzlast in Tonnen, seats dient nur als Größenmaß für Betriebskosten
+    { id: 'AT7F', name: 'ATR 72-600F', cat: 'Fracht', seats: 60, load: 9, range: 1700, speed: 510, burn: 1.35, price: 13, rwy: 1300, turn: 45, ab: 4, len: 27, dia: 2.9, eng: 'prop' },
+    { id: 'B73F', name: 'Boeing 737-800BCF', cat: 'Fracht', seats: 120, load: 23, range: 3900, speed: 840, burn: 2.7, price: 34, rwy: 2300, turn: 60, ab: 6, len: 39.5, dia: 4.0, eng: 'wing' },
+    { id: 'A33F', name: 'Airbus A330-200F', cat: 'Fracht', seats: 230, load: 68, range: 7400, speed: 870, burn: 5.8, price: 88, rwy: 2700, turn: 100, ab: 8, len: 58.8, dia: 5.6, eng: 'wing' },
+    { id: 'B77F', name: 'Boeing 777F', cat: 'Fracht', seats: 290, load: 102, range: 9200, speed: 900, burn: 7.3, price: 128, rwy: 2900, turn: 115, ab: 10, len: 63.7, dia: 6.2, eng: 'wing' },
+    { id: 'B74F', name: 'Boeing 747-8F', cat: 'Fracht', seats: 370, load: 134, range: 8100, speed: 905, burn: 9.4, price: 150, rwy: 3100, turn: 130, ab: 10, len: 76.3, dia: 6.5, eng: 'quad', hump: 1 },
+  ];
+
+  // Entwicklungsprojekte: Kosten, Dauer in Tagen, Wirkung (in sim.js ausgewertet)
+  const projects = [
+    { id: 'winglet', name: 'Winglets', text: 'Alle Flugzeuge verbrauchen 5 % weniger Kerosin.', cost: 3e6, days: 10 },
+    { id: 'board', name: 'Schnelleres Boarding', text: 'Bodenzeiten sinken um 15 %.', cost: 4e6, days: 12 },
+    { id: 'app', name: 'Buchungs-App', text: '6 % mehr Gäste auf allen Strecken.', cost: 6e6, days: 15 },
+    { id: 'miles', name: 'Vielfliegerprogramm', text: '15 % mehr Business- und First-Gäste.', cost: 9e6, days: 18 },
+    { id: 'predict', name: 'Vorausschauende Wartung', text: '30 % weniger Verschleiß, halb so viele Pannen.', cost: 12e6, days: 20 },
+    { id: 'allwx', name: 'Allwetterlandung', text: 'Wetterverspätungen sind nur noch halb so lang.', cost: 15e6, days: 20 },
+    { id: 'yield', name: 'Preisautomatik', text: 'Ticketpreise passen sich jede Nacht selbst an, außerdem 3 % mehr Erlös.', cost: 20e6, days: 25 },
+    { id: 'train', name: 'Trainingszentrum', text: 'Crewkosten sinken um 8 %, die Stimmung steigt.', cost: 26e6, days: 25 },
+    { id: 'hubcargo', name: 'Frachtzentrum', text: '30 % mehr Fracht, auch im Bauch der Passagierflugzeuge.', cost: 32e6, days: 28 },
+    { id: 'green', name: 'Eigene Treibstoffanlage', text: 'Nachhaltiger Treibstoff kostet nur noch den halben Aufpreis.', cost: 45e6, days: 35 },
   ];
 
   const rivals = [
@@ -175,6 +195,6 @@ GIG|Galeão|Rio de Janeiro|Brasilien|-22.81|-43.25|5|4000`.trim().split('\n').ma
   const stationPrice = [0, 1.5e6, 9e6, 45e6];
   const byCode = Object.fromEntries(airports.map(a => [a.code, a]));
   const byType = Object.fromEntries(types.map(t => [t.id, t]));
-  return { airports, types, rivals, cost, stationNames, stationPrice, byCode, byType };
+  return { airports, types, rivals, projects, cost, stationNames, stationPrice, byCode, byType };
 })();
 if (typeof module !== 'undefined') module.exports = DATA;
