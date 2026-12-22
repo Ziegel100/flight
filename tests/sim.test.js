@@ -80,7 +80,7 @@ test('Auftrag wird erfüllt und bezahlt', () => {
 test('Partner und Übernahme', () => {
   const S = fresh(); S.cash = 5e9; S.rep = 70; const d = Sim.demand(S, 'FRA', 'CPH')[0];
   assert.ok(Sim.partner(S, 'Nordwind Air').ok); assert.ok(Sim.demand(S, 'FRA', 'CPH')[0] > d);
-  assert.ok(Sim.takeover(S, 'Nordwind Air').ok); assert.equal(S.rivals.length, 4); assert.equal(S.partners.length, 0); assert.equal(S.fleet.length, 9); Sim.step(S, 5 * Sim.DAY);
+  assert.ok(Sim.takeover(S, 'Nordwind Air').ok); assert.equal(S.rivals.length, 14); assert.equal(S.partners.length, 0); assert.equal(S.fleet.length, 9); Sim.step(S, 5 * Sim.DAY);
 });
 test('Alte Spielstände ohne neue Felder laden und laufen weiter', () => {
   const S = fresh(); const r = Sim.openRoute(S, 'FRA', 'MAD').route; Sim.assign(S, S.fleet[0].id, r.id); Sim.step(S, 2 * Sim.DAY);
@@ -110,4 +110,13 @@ test('Charter, Aktien, Hub und Entscheidungen', () => {
   assert.equal(Sim.setHub(S, 'MUC').ok, false); S.stations.MUC = 2; S.cash = 1e8; assert.ok(Sim.setHub(S, 'MUC').ok); assert.equal(S.hub, 'MUC');
   S.decision = { id: 'lohn', text: 'x', a: 'a', b: 'b' }; const w = S.wage; assert.ok(Sim.decide(S, 'a').ok); assert.ok(S.wage > w); assert.equal(S.decision, null);
   for (const d of Sim.DECISIONS) { S.decision = { id: d.id }; S.cash = 1e8; assert.ok(Sim.decide(S, 'a').ok, d.id); S.decision = { id: d.id }; assert.ok(Sim.decide(S, 'b').ok, d.id); }
+});
+
+test('Allianzen: Beitritt, Gründung, Einladung, Nachrüsten alter Stände', () => {
+  const S = fresh(); assert.equal(S.rivals.length, 15); S.cash = 1e9; S.rep = 80; for (const b of ['MAD', 'LHR', 'IST']) Sim.openRoute(S, 'FRA', b);
+  const d = Sim.demand(S, 'FRA', 'LHR')[0]; assert.ok(Sim.joinAlliance(S, 'Sky Union').ok); assert.ok(Sim.demand(S, 'FRA', 'LHR')[0] > d); assert.equal(Sim.rivalCount(S, 'FRA', 'LHR', true) <= Sim.rivalCount(S, 'FRA', 'LHR'), true);
+  assert.equal(Sim.foundAlliance(S, 'Meine').ok, false); assert.ok(Sim.leaveAlliance(S).ok); assert.ok(Sim.foundAlliance(S, 'Meine').ok);
+  let yes = 0; for (const r of S.rivals.filter(r => !r.alliance)) if (Sim.invite(S, r.name).yes) yes++; assert.ok(yes >= 1);
+  const old = JSON.parse(JSON.stringify(S)); old.rivals = old.rivals.slice(0, 5); delete old.alliance; delete old.gone; const L = Sim.load(old); assert.equal(L.rivals.length, 15); assert.ok(L.rivals.every(r => r.routes.length));
+  Sim.step(S, 10 * Sim.DAY); assert.ok(S.days.at(-1).admin > 0);
 });

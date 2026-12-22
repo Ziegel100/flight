@@ -116,3 +116,5 @@ label input[type=checkbox]{width:22px;height:22px;vertical-align:-5px;margin-rig
 .hint{background:var(--soft);border-left:5px solid #8fb0b5;padding:9px 12px;border-radius:6px}.hint.tip{border-color:#2a78d6}.hint.warn{border-color:var(--bad)}
 .spark{display:flex;align-items:end;gap:2px;height:54px;margin:10px 0 4px;padding:0 0 1px;border-bottom:1px solid var(--line)}.spark i{flex:1;background:var(--pos);border-radius:2px 2px 0 0;min-height:2px}
 @media(max-width:760px){#mapui .left{max-width:calc(100% - 28px)}#advice button{font-size:13px;min-height:32px;padding:5px 10px}#goal{padding:6px 12px;font-size:14px}}
+
+.lnk{background:none;padding:0;min-height:0;border-radius:0;font:inherit;font-weight:inherit;color:var(--pos);text-decoration:underline}.lnk:hover{background:none;color:var(--ink)}

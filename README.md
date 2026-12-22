@@ -20,7 +20,8 @@ Tasten: Leertaste Pause, `1`–`4` Tempo, `Esc` zurück zur Karte.
 - Frachtflugzeuge, Slots je Flughafen, Aufträge mit Frist, Entwicklungsprojekte, Löhne und Stimmung, Kerosin zum Festpreis
 - Entscheidungen mit Folgen, Charter freier Flugzeuge, Aktienverkauf, Hub verlegen, Monatsbericht, Airline des Jahres, Sandkasten-Modus
 - Streckenfinder, automatischer Einsatz freier Flugzeuge und Hinweise auf Probleme direkt auf der Karte
-- Fünf Konkurrenten, die Partner werden oder übernommen werden können, dazu Ereignisse, Ziele und Rangliste
+- 15 Konkurrenten mit Drehkreuzen und Strategien, die wachsen, pleitegehen oder fusionieren; drei Allianzen zum Beitreten, eigene Allianz mit Einladungen, Partnerschaften und Übernahmen
+- Ereignisse, Ziele und Rangliste
 
 Preise und Nachfrage sind für das Spiel ausbalanciert und keine echten Marktdaten.
 

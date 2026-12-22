@@ -183,8 +183,10 @@ const FlightMap = (() => {
         ctx.globalAlpha = 0.85 * Math.min(1, (S.t - w.t0) / 300 + 0.1, (w.t1 - S.t) / 300); ctx.drawImage(sprites[w.kind], -r, -r, 2 * r, 2 * r); ctx.restore();
         if (w.kind === 'thunder' && ui.anim && Math.random() < 0.03) { ctx.strokeStyle = '#fff7b0'; ctx.lineWidth = 2; ctx.beginPath(); const a = x + (Math.random() - 0.5) * r; ctx.moveTo(a, y - 10); ctx.lineTo(a - 5, y + 2); ctx.lineTo(a + 3, y + 2); ctx.lineTo(a - 3, y + 14); ctx.stroke(); }
       }
-      if (layers.rivals) S.rivals.forEach((r, ri) => {
-        ctx.strokeStyle = r.color; ctx.globalAlpha = S.partners.includes(r.name) ? 0.6 : 0.28; ctx.lineWidth = S.partners.includes(r.name) ? 1.6 : 1; ctx.beginPath(); for (const q of r.routes) trace(line(q[0], q[1])); ctx.stroke(); ctx.globalAlpha = 0.9;
+      const focus = ui.sel?.kind === 'rival' ? ui.sel.id : null;
+      if (layers.rivals || focus) S.rivals.forEach((r, ri) => {
+        if (focus && r.name !== focus) return; const al = Sim.ally(S, r);
+        ctx.strokeStyle = r.color; ctx.globalAlpha = focus ? 0.9 : al ? 0.6 : 0.28; ctx.lineWidth = focus ? 2.2 : al ? 1.6 : 1; ctx.beginPath(); for (const q of r.routes) trace(line(q[0], q[1])); ctx.stroke(); ctx.globalAlpha = 0.9;
         r.routes.forEach((q, i) => { const p = rivalPos(S, ri, i, q); if (p) plane(p[1] ? line(q[1], q[0]) : line(q[0], q[1]), p[0], cam.s < 1800 ? 5 : 7, r.color, 'rgba(6,30,36,.8)'); }); ctx.globalAlpha = 1;
       });
       const used = {}; for (const r of S.routes) used[r.a] = used[r.b] = 1;

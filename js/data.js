@@ -182,12 +182,28 @@ GIG|Galeão|Rio de Janeiro|Brasilien|-22.81|-43.25|5|4000`.trim().split('\n').ma
     { id: 'green', name: 'Eigene Treibstoffanlage', text: 'Nachhaltiger Treibstoff kostet nur noch den halben Aufpreis.', cost: 45e6, days: 35 },
   ];
 
+  // Konkurrenten: start = Strecken zu Beginn, style bestimmt das Wachstum, alliance die Allianz
   const rivals = [
-    { name: 'Nordwind Air', color: '#6fb7ff', hub: 'CPH', start: 8 },
-    { name: 'Albion Jet', color: '#e08cff', hub: 'LHR', start: 11 },
-    { name: 'Falcon Gulf', color: '#ffb27a', hub: 'DXB', start: 12 },
-    { name: 'Liberty Skies', color: '#ff8f8f', hub: 'JFK', start: 13 },
-    { name: 'Sakura Wings', color: '#ffb8d9', hub: 'HND', start: 10 },
+    { name: 'Nordwind Air', color: '#6fb7ff', hub: 'CPH', start: 8, style: 'Regional', alliance: 'Global Wings' },
+    { name: 'Albion Jet', color: '#e08cff', hub: 'LHR', start: 11, style: 'Premium', alliance: 'Sky Union' },
+    { name: 'Falcon Gulf', color: '#ffb27a', hub: 'DXB', start: 12, style: 'Langstrecke', alliance: 'Global Wings' },
+    { name: 'Liberty Skies', color: '#ff8f8f', hub: 'JFK', start: 13, style: 'Premium', alliance: 'Sky Union' },
+    { name: 'Sakura Wings', color: '#ffb8d9', hub: 'HND', start: 10, style: 'Premium', alliance: 'Horizon' },
+    { name: 'Gallia Air', color: '#8fd3ff', hub: 'CDG', start: 12, style: 'Langstrecke', alliance: 'Horizon' },
+    { name: 'Sol Ibérico', color: '#ffd166', hub: 'MAD', start: 9, style: 'Billig', alliance: 'Horizon' },
+    { name: 'Jade Pacific', color: '#7fe0c0', hub: 'HKG', start: 11, style: 'Langstrecke', alliance: 'Sky Union' },
+    { name: 'Pacific Star', color: '#c5b3ff', hub: 'LAX', start: 11, style: 'Billig', alliance: 'Global Wings' },
+    { name: 'Lion Orient', color: '#ffe08a', hub: 'SIN', start: 9, style: 'Premium', alliance: 'Horizon' },
+    { name: 'Indus Air', color: '#ffa8c2', hub: 'DEL', start: 8, style: 'Billig', alliance: 'Global Wings' },
+    { name: 'Maple Jet', color: '#ff9c9c', hub: 'YYZ', start: 7, style: 'Regional', alliance: 'Sky Union' },
+    { name: 'Bosporus Air', color: '#b6e36a', hub: 'IST', start: 10, style: 'Langstrecke', alliance: null },
+    { name: 'Condor del Sur', color: '#f6c28b', hub: 'GRU', start: 7, style: 'Regional', alliance: null },
+    { name: 'Baobab Air', color: '#a8e6a1', hub: 'JNB', start: 5, style: 'Regional', alliance: null },
+  ];
+  const alliances = [
+    { name: 'Sky Union', color: '#4f8cff', text: 'Starke Nordatlantik- und Asienverbindungen, hohe Ansprüche an den Ruf.', rep: 65 },
+    { name: 'Horizon', color: '#d84fa0', text: 'Europas und Asiens Premiumairlines, große Drehkreuze.', rep: 60 },
+    { name: 'Global Wings', color: '#f0a030', text: 'Golf, Nordamerika und Indien, nimmt auch junge Airlines auf.', rep: 50 },
   ];
 
   const cost = { bizUnits: 2.2, firstUnits: 4 };
@@ -195,6 +211,6 @@ GIG|Galeão|Rio de Janeiro|Brasilien|-22.81|-43.25|5|4000`.trim().split('\n').ma
   const stationPrice = [0, 1.5e6, 9e6, 45e6];
   const byCode = Object.fromEntries(airports.map(a => [a.code, a]));
   const byType = Object.fromEntries(types.map(t => [t.id, t]));
-  return { airports, types, rivals, projects, cost, stationNames, stationPrice, byCode, byType };
+  return { airports, types, rivals, alliances, projects, cost, stationNames, stationPrice, byCode, byType };
 })();
 if (typeof module !== 'undefined') module.exports = DATA;

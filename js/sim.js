@@ -48,10 +48,11 @@ const Sim = (() => {
     return 9 * A.size * B.size * f;
   }
   const split = km => km < 1500 ? [0.9, 0.1, 0] : km < 4500 ? [0.86, 0.125, 0.015] : [0.8, 0.165, 0.035];
-  // foes: Partnerairlines zählen nicht als Konkurrenz
-  const rivalCount = (S, a, b, foes) => S.rivals.reduce((n, r) => n + (!(foes && S.partners.includes(r.name)) && r.routes.some(([x, y]) => (x === a && y === b) || (x === b && y === a))), 0);
+  // Verbündete: Partner und Mitglieder der eigenen Allianz zählen nicht als Konkurrenz und bringen Umsteiger
+  const ally = (S, r) => S.partners.includes(r.name) || (!!S.alliance && r.alliance === S.alliance);
+  const rivalCount = (S, a, b, foes) => S.rivals.reduce((n, r) => n + (!(foes && ally(S, r)) && r.routes.some(([x, y]) => (x === a && y === b) || (x === b && y === a))), 0);
   const has = (S, id) => S.tech.includes(id);
-  const partnerFactor = (S, a, b) => S.rivals.reduce((f, r) => S.partners.includes(r.name) ? f * (r.routes.some(q => q.includes(a) || q.includes(b)) ? 1.09 : 1.02) : f, 1);
+  const partnerFactor = (S, a, b) => Math.min(1.3, S.rivals.reduce((f, r) => ally(S, r) ? f * (r.routes.some(q => q.includes(a) || q.includes(b)) ? 1.09 : 1.015) : f, 1));
   const stationLvl = (S, c) => S.stations[c] || 0;
   const network = (S, c) => S.routes.reduce((n, r) => n + (r.a === c || r.b === c), 0);
   function season(t, a) { // Ferienziele im Sommer, Fernziele im Winter
@@ -168,7 +169,7 @@ const Sim = (() => {
       campaign: 0, fuel: 0.78, stations: { [hub]: 1 }, routes: [], fleet: [], events: [], weather: [], news: [], days: [], today: blank(), goals: [],
       total: { pax: 0, flights: 0, km: 0, co2: 0, ontime: 0, tons: 0 }, rivals: [], used: [], debtDays: 0, over: false, ...extra(),
     };
-    S.rivals = D.rivals.map(r => ({ name: r.name, color: r.color, hub: r.hub, routes: [], value: r.start * 60e6 }));
+    S.rivals = D.rivals.map(r => ({ name: r.name, color: r.color, hub: r.hub, routes: [], value: r.start * 60e6, alliance: r.alliance, style: r.style }));
     S.rivals.forEach((r, i) => { for (let k = 0; k < D.rivals[i].start; k++) growRival(S, r); });
     for (let i = 0; i < 9; i++) spawnWeather(S, true);
     refreshUsed(S); refreshOffers(S);
@@ -178,7 +179,7 @@ const Sim = (() => {
     return S;
   }
   // Felder, die ältere Spielstände noch nicht haben
-  const extra = () => ({ slots: {}, tech: [], lab: null, wage: 1, morale: 70, hedge: null, partners: [], offers: [], jobs: [], jobsDone: 0, taken: 0, punct: 0.85, shares: 0, awards: 0, decision: null });
+  const extra = () => ({ slots: {}, tech: [], lab: null, wage: 1, morale: 70, hedge: null, partners: [], offers: [], jobs: [], jobsDone: 0, taken: 0, punct: 0.85, shares: 0, awards: 0, decision: null, alliance: null, gone: [] });
   const blank = () => ({ tickets: 0, cargo: 0, bonus: 0, fuel: 0, crew: 0, fees: 0, maint: 0, service: 0, lease: 0, admin: 0, interest: 0, marketing: 0, pax: 0, flights: 0, ontime: 0, tons: 0, charter: 0, dividend: 0 });
   const INCOME = ['tickets', 'cargo', 'bonus', 'charter'], COSTS = ['fuel', 'crew', 'fees', 'maint', 'service', 'lease', 'admin', 'interest', 'marketing', 'dividend'];
   const dayProfit = d => INCOME.reduce((s, k) => s + d[k], 0) - COSTS.reduce((s, k) => s + d[k], 0);
@@ -407,14 +408,14 @@ const Sim = (() => {
   function partner(S, name) {
     const r = S.rivals.find(x => x.name === name); if (!r) return fail('Airline nicht gefunden.');
     if (S.partners.includes(name)) { S.partners = S.partners.filter(x => x !== name); news(S, `Partnerschaft mit ${name} beendet.`); return { ok: true }; }
-    if (S.partners.length >= 2) return fail('Mehr als zwei Partner gehen nicht.'); if (S.rep < 60) return fail('Dafür brauchst du einen Ruf von 60.');
+    if (S.alliance) return fail('In einer Allianz gibt es keine einzelnen Partner mehr.'); if (S.partners.length >= 2) return fail('Mehr als zwei Partner gehen nicht.'); if (S.rep < 60) return fail('Dafür brauchst du einen Ruf von 60.');
     const c = partnerCost(r); if (S.cash < c) return fail(`Dafür fehlen ${money(c - S.cash)}.`);
     book(S, 'marketing', c); S.partners.push(name); news(S, `${name} ist jetzt dein Partner. Ihr verkauft gegenseitig Tickets.`, 'good'); return { ok: true };
   }
   function takeover(S, name) {
     const r = S.rivals.find(x => x.name === name); if (!r) return fail('Airline nicht gefunden.');
     const c = takeCost(r); if (S.cash < c) return fail(`Dafür fehlen ${money(c - S.cash)}.`);
-    S.cash -= c; S.rivals = S.rivals.filter(x => x !== r); S.partners = S.partners.filter(x => x !== name); S.taken++;
+    S.cash -= c; S.rivals = S.rivals.filter(x => x !== r); S.gone.push(name); S.partners = S.partners.filter(x => x !== name); S.taken++;
     S.stations[r.hub] = Math.max(2, stationLvl(S, r.hub)); S.slots[r.hub] = (S.slots[r.hub] || 0) + 20;
     for (const t of ['A20N', 'A20N', 'B38M', 'A21N', 'A339', 'B789', 'A359', 'B77W']) { const p = addPlane(S, t, { age: 4, cond: 80, wait: 60 }); p.at = p.from = p.to = r.hub; }
     news(S, `${name} gehört jetzt dir: 8 Flugzeuge und eine Station in ${ap(r.hub).city}.`, 'good'); return { ok: true };
@@ -475,6 +476,41 @@ const Sim = (() => {
     return { rot, dem: demAll, cap: capAll, ratio, more, next: exp, fare: [0, 1, 2].map(c => fare(km, c) * r.price[c]), cost: ps.length ? sum(flightCost(S, ty(ps[0]), r.a, r.b, capAll / Math.max(1, rot))) : 0 };
   }
 
+  // ---------- Allianzen und Marktgeschehen ----------
+  const allianceOf = n => D.alliances.find(a => a.name === n);
+  const members = (S, n) => S.rivals.filter(r => r.alliance === n);
+  const allianceFee = S => 15000 + 5000 * members(S, S.alliance).length;
+  const joinCost = (S, n) => 4e6 + 2e6 * members(S, n).length;
+  function joinAlliance(S, n) {
+    const A = allianceOf(n); if (!A && !S.rivals.some(r => r.alliance === n)) return fail('Allianz nicht gefunden.');
+    if (S.alliance) return fail('Verlass zuerst deine Allianz.'); if (S.rep < (A?.rep ?? 50)) return fail(`Dafür brauchst du einen Ruf von ${A?.rep ?? 50}.`);
+    if (S.routes.length < 3) return fail('Dafür brauchst du mindestens drei Strecken.'); const c = joinCost(S, n); if (S.cash < c) return fail(`Dafür fehlen ${money(c - S.cash)}.`);
+    S.cash -= c; S.today.admin += c; S.alliance = n; S.partners = []; news(S, `${S.name} ist jetzt Mitglied von ${n}.`, 'good'); return { ok: true };
+  }
+  function leaveAlliance(S) { if (!S.alliance) return fail('Du bist in keiner Allianz.'); news(S, `${S.name} verlässt ${S.alliance}.`); S.alliance = null; return { ok: true }; }
+  function foundAlliance(S, n) {
+    n = String(n || '').trim().slice(0, 24); if (!n) return fail('Die Allianz braucht einen Namen.'); if (S.alliance) return fail('Verlass zuerst deine Allianz.');
+    if (allianceOf(n) || S.rivals.some(r => r.alliance === n)) return fail('Diesen Namen gibt es schon.'); if (S.rep < 70) return fail('Dafür brauchst du einen Ruf von 70.');
+    if (S.cash < 25e6) return fail('Die Gründung kostet 25 Mio. $.'); S.cash -= 25e6; S.today.admin += 25e6; S.alliance = n; S.own = n; S.partners = []; news(S, `Allianz ${n} gegründet. Lade jetzt Airlines ein.`, 'good'); return { ok: true };
+  }
+  const inviteCost = r => Math.round(r.value * 0.004 / 1e5) * 1e5;
+  function invite(S, name) { // nur in die eigene Allianz; unabhängige Airlines sagen eher zu
+    const r = S.rivals.find(x => x.name === name); if (!r) return fail('Airline nicht gefunden.'); if (!S.alliance || S.own !== S.alliance) return fail('Einladen geht nur in eine selbst gegründete Allianz.');
+    if (r.alliance === S.alliance) return fail('Schon Mitglied.'); const c = inviteCost(r); if (S.cash < c) return fail(`Dafür fehlen ${money(c - S.cash)}.`);
+    book(S, 'marketing', c); const p = (r.alliance ? 0.25 : 0.6) + (worth(S) > r.value ? 0.3 : 0) + (S.rep - 60) / 200;
+    if (rng() < p) { r.alliance = S.alliance; news(S, `${name} tritt ${S.alliance} bei.`, 'good'); return { ok: true, yes: true }; }
+    news(S, `${name} lehnt die Einladung ab.`); return { ok: true, yes: false };
+  }
+  function rivalFate(S) { // Pleiten und Fusionen
+    for (const r of S.rivals) if (r.value < 1.5e8 && rng() < 0.03) { S.rivals = S.rivals.filter(x => x !== r); S.gone.push(r.name); S.partners = S.partners.filter(x => x !== r.name); news(S, `${r.name} ist insolvent und stellt den Betrieb ein.`, 'bad'); return; }
+    if (S.rivals.length > 6 && rng() < 0.0015) {
+      const [a, b] = [...S.rivals].sort(() => rng() - 0.5).slice(0, 2); if (ally(S, a) !== ally(S, b)) return;
+      a.value += b.value * 0.9; for (const q of b.routes) if (!a.routes.some(x => x.includes(q[0]) && x.includes(q[1]))) a.routes.push(q);
+      S.rivals = S.rivals.filter(x => x !== b); S.gone.push(b.name); S.partners = S.partners.filter(x => x !== b.name); news(S, `${a.name} übernimmt ${b.name}.`, 'bad');
+    }
+  }
+  const fleetGuess = r => Math.round(r.routes.length * 1.3 + r.value / 1.2e8);
+
   // ---------- Ziele ----------
   const GOALS = [
     { id: 'route1', text: 'Eröffne deine erste Strecke', cash: 250000, val: S => S.routes.length, max: 1 },
@@ -495,6 +531,7 @@ const Sim = (() => {
     { id: 'ally', text: 'Gewinne einen Partner', cash: 3e6, val: S => S.partners.length, max: 1 },
     { id: 'fleet50', text: 'Betreibe 50 Flugzeuge', cash: 2e7, val: S => S.fleet.length, max: 50 },
     { id: 'take', text: 'Übernimm eine andere Airline', cash: 2.5e7, val: S => S.taken, max: 1 },
+    { id: 'ally2', text: 'Tritt einer Allianz bei oder gründe eine', cash: 4e6, val: S => S.alliance ? 1 : 0, max: 1 },
     { id: 'year', text: 'Werde Airline des Jahres', cash: 1e7, val: S => S.awards, max: 1 },
     { id: 'first', text: 'Werde die wertvollste Airline der Welt', cash: 2.5e7, val: S => S.rivals.every(r => r.value < worth(S)) ? 1 : 0, max: 1 },
   ];
@@ -588,13 +625,17 @@ const Sim = (() => {
       if (top.me) { S.awards++; book(S, 'bonus', 5e6); S.rep = Math.min(100, S.rep + 5); news(S, 'Airline des Jahres! Prämie 5 Mio. $ und Ruf +5.', 'goal'); } else news(S, `${top.name} ist Airline des Jahres.`);
     }
     for (const r of S.rivals) {
-      r.value *= 1 + (rng() - 0.38) * 0.006;
-      if (S.routes.length > 4 && !S.partners.includes(r.name) && rng() < 0.006 && r.routes.length < 40) { // Angriff auf eine lukrative Strecke
+      const shared = r.routes.filter(q => S.routes.some(x => q.includes(x.a) && q.includes(x.b))).length, grow = { Billig: 0.03, Regional: 0.02, Premium: 0.02, Langstrecke: 0.025 }[r.style] || 0.02;
+      r.value *= 1 + (rng() - 0.38) * 0.006 - (ally(S, r) ? 0 : shared * 0.0004) + (r.alliance ? 0.0002 : 0);
+      if (rng() < grow - 0.02) growRival(S, r);
+      if (S.routes.length > 4 && !ally(S, r) && rng() < 0.006 && r.routes.length < 40) { // Angriff auf eine lukrative Strecke
         const q = pick(S.routes);
         if (!r.routes.some(x => x.includes(q.a) && x.includes(q.b))) { r.routes.push([q.a, q.b]); r.value += 6e6; news(S, `${r.name} fliegt jetzt auch ${q.a} – ${q.b} und greift dich an.`, 'bad'); }
       }
-      if (rng() < 0.02) { const x = growRival(S, r); if (x) { r.value += 6e6; if (!S.partners.includes(r.name) && S.routes.some(q => [q.a, q.b].includes(x[0]) && [q.a, q.b].includes(x[1]))) news(S, `${r.name} fliegt jetzt auch ${x[0]} – ${x[1]} und greift dich an.`, 'bad'); } }
+      if (rng() < 0.02) { const x = growRival(S, r); if (x) { r.value += 6e6; if (!ally(S, r) && S.routes.some(q => [q.a, q.b].includes(x[0]) && [q.a, q.b].includes(x[1]))) news(S, `${r.name} fliegt jetzt auch ${x[0]} – ${x[1]} und greift dich an.`, 'bad'); } }
     }
+    rivalFate(S);
+    if (S.alliance) book(S, 'admin', allianceFee(S));
     if (date(S.t).getUTCDay() === 1) { refreshUsed(S); refreshOffers(S); }
     S.debtDays = S.cash < 0 ? S.debtDays + 1 : 0;
     if (S.debtDays === 1) news(S, 'Konto im Minus! Nach 30 Tagen im Minus ist die Airline insolvent.', 'bad');
@@ -632,12 +673,16 @@ const Sim = (() => {
     S.total.tons ??= 0; for (const d of [S.today, ...S.days]) for (const [k, v] of Object.entries(blank())) d[k] ??= v;
     for (const r of S.routes) r.cw ??= [0, 0];
     const seen = new Set(); for (const p of S.fleet) { while (seen.has(p.reg)) p.reg = p.reg.slice(0, 5) + String.fromCharCode(65 + (p.reg.charCodeAt(5) - 64) % 26); seen.add(p.reg); }
+    for (const d of D.rivals) { // Airlines nachrüsten, die der Spielstand noch nicht kennt
+      const r = S.rivals.find(x => x.name === d.name); if (r) { r.alliance ??= d.alliance; r.style ??= d.style; continue; }
+      if (S.gone.includes(d.name)) continue; const n = { name: d.name, color: d.color, hub: d.hub, routes: [], value: d.start * 60e6, alliance: d.alliance, style: d.style }; S.rivals.push(n); for (let k = 0; k < d.start; k++) growRival(S, n);
+    }
     if (!S.offers.length) refreshOffers(S);
     return S;
   }
   return {
     DAY, MODES, GOALS, WX, INCOME, COSTS, setRng: f => { rng = f; }, clamp, date, ap, ty, dist, greatCircle, sun, sunAlt, fare, market, demand, rivalCount, wind, blockTime, turnTime, leaseDay, defaultSeats, makeSeats, canFly, estimate,
-    create, acquire, buyUsed, sell, assign, refit, refitCost, service, openRoute, closeRoute, routeCost, upgradeStation, campaign, campaignCost, borrow, creditLimit, worth, valueOf, weatherAt, step, dayProfit, progress, altitude, money, load, network, stationLvl, fuelPrice, cargoDemand, cargoRate, slotCap, slotsUsed, slotPrice, buySlots, noSlot, bestPrice, has, research, hedge, hedgePrice, jobText, acceptJob, partner, partnerCost, takeover, takeCost, suggest, autoAssign, advice, routePlan, charter, charterRate, trade, sharePrice, setHub, decide, DECISIONS,
+    create, acquire, buyUsed, sell, assign, refit, refitCost, service, openRoute, closeRoute, routeCost, upgradeStation, campaign, campaignCost, borrow, creditLimit, worth, valueOf, weatherAt, step, dayProfit, progress, altitude, money, load, network, stationLvl, fuelPrice, cargoDemand, cargoRate, slotCap, slotsUsed, slotPrice, buySlots, noSlot, bestPrice, has, research, hedge, hedgePrice, jobText, acceptJob, partner, partnerCost, takeover, takeCost, ally, allianceOf, members, allianceFee, joinCost, joinAlliance, leaveAlliance, foundAlliance, invite, inviteCost, fleetGuess, suggest, autoAssign, advice, routePlan, charter, charterRate, trade, sharePrice, setHub, decide, DECISIONS,
   };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;
