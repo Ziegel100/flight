@@ -160,6 +160,7 @@ const Sim = (() => {
     leicht: { name: 'Leicht', cash: 60e6, demand: 1.2 },
     normal: { name: 'Normal', cash: 30e6, demand: 1 },
     schwer: { name: 'Schwer', cash: 14e6, demand: 0.85 },
+    sandkasten: { name: 'Sandkasten', cash: 1e9, demand: 1.1 },
   };
   function create({ name = 'Meine Airline', hub = 'FRA', color = '#e4002b', mode = 'normal' } = {}) {
     const S = {
@@ -177,9 +178,9 @@ const Sim = (() => {
     return S;
   }
   // Felder, die ältere Spielstände noch nicht haben
-  const extra = () => ({ slots: {}, tech: [], lab: null, wage: 1, morale: 70, hedge: null, partners: [], offers: [], jobs: [], jobsDone: 0, taken: 0, punct: 0.85 });
-  const blank = () => ({ tickets: 0, cargo: 0, bonus: 0, fuel: 0, crew: 0, fees: 0, maint: 0, service: 0, lease: 0, admin: 0, interest: 0, marketing: 0, pax: 0, flights: 0, ontime: 0, tons: 0 });
-  const INCOME = ['tickets', 'cargo', 'bonus'], COSTS = ['fuel', 'crew', 'fees', 'maint', 'service', 'lease', 'admin', 'interest', 'marketing'];
+  const extra = () => ({ slots: {}, tech: [], lab: null, wage: 1, morale: 70, hedge: null, partners: [], offers: [], jobs: [], jobsDone: 0, taken: 0, punct: 0.85, shares: 0, awards: 0, decision: null });
+  const blank = () => ({ tickets: 0, cargo: 0, bonus: 0, fuel: 0, crew: 0, fees: 0, maint: 0, service: 0, lease: 0, admin: 0, interest: 0, marketing: 0, pax: 0, flights: 0, ontime: 0, tons: 0, charter: 0, dividend: 0 });
+  const INCOME = ['tickets', 'cargo', 'bonus', 'charter'], COSTS = ['fuel', 'crew', 'fees', 'maint', 'service', 'lease', 'admin', 'interest', 'marketing', 'dividend'];
   const dayProfit = d => INCOME.reduce((s, k) => s + d[k], 0) - COSTS.reduce((s, k) => s + d[k], 0);
   function book(S, k, v) { S.today[k] += v; S.cash += INCOME.includes(k) ? v : -v; }
   function news(S, text, tone = '') { S.news.unshift({ t: S.t, text, tone }); if (S.news.length > 60) S.news.pop(); }
@@ -217,6 +218,7 @@ const Sim = (() => {
     const p = S.fleet.find(x => x.id === id); if (!p) return fail('Flugzeug nicht gefunden.');
     if (p.phase === 'fly') return fail('Erst nach der Landung möglich.');
     if (p.phase === 'order') return fail('Das Flugzeug ist noch nicht ausgeliefert.');
+    if (p.phase === 'charter') return fail('Das Flugzeug ist verchartert.');
     const v = valueOf(p); S.cash += v; S.fleet = S.fleet.filter(x => x !== p);
     news(S, p.leased ? `${p.reg} an den Leasinggeber zurückgegeben.` : `${p.reg} für ${money(v)} verkauft.`);
     return { ok: true };
@@ -242,6 +244,12 @@ const Sim = (() => {
     return { ok: true };
   }
   const refitCost = (p, s) => 6000 * Math.abs(s[0] - p.seats[0]) * 0.2 + 22000 * Math.abs(s[1] - p.seats[1]) + 60000 * Math.abs(s[2] - p.seats[2]);
+  const charterRate = T => leaseDay(T) * 1.4 + T.seats * 25;
+  function charter(S, id, days = 7) { // freies Flugzeug an andere vermieten
+    const p = S.fleet.find(x => x.id === id); if (!p) return fail('Flugzeug nicht gefunden.');
+    if (p.phase !== 'idle' || p.route) return fail('Nur freie Flugzeuge am Boden lassen sich verchartern.');
+    p.phase = 'charter'; p.t0 = S.t; p.t1 = S.t + days * DAY; news(S, `${p.reg} für ${days} Tage verchartert.`); return { ok: true };
+  }
   function service(S, id) {
     const p = S.fleet.find(x => x.id === id);
     if (p.phase !== 'idle' && p.phase !== 'turn') return fail('Wartung geht nur am Boden.');
@@ -286,6 +294,31 @@ const Sim = (() => {
     if (v > 0 && S.loan + v > creditLimit(S)) return fail('Kreditrahmen ausgeschöpft.');
     if (v < 0) { v = -Math.min(-v, S.loan); if (S.cash < -v) return fail('Nicht genug Geld für die Tilgung.'); }
     S.loan += v; S.cash += v; return { ok: true };
+  }
+  const sharePrice = (S, pct, sell) => Math.max(1e6, worth(S)) * pct * (sell ? 0.9 : 1.1);
+  function trade(S, pct) { // pct > 0 verkauft Anteile, pct < 0 kauft zurück
+    if (pct > 0 && S.shares + pct > 0.49 + 1e-9) return fail('Mehr als 49 % kannst du nicht abgeben.');
+    if (pct < 0 && S.shares + pct < -1e-9) return fail('So viele Anteile sind nicht verkauft.');
+    const v = sharePrice(S, Math.abs(pct), pct > 0); if (pct < 0 && S.cash < v) return fail(`Dafür fehlen ${money(v - S.cash)}.`);
+    S.cash += pct > 0 ? v : -v; S.shares = Math.round((S.shares + pct) * 100) / 100; news(S, pct > 0 ? `${Math.round(pct * 100)} % der Anteile für ${money(v)} verkauft.` : `${Math.round(-pct * 100)} % der Anteile für ${money(v)} zurückgekauft.`); return { ok: true };
+  }
+  function setHub(S, c) {
+    if (c === S.hub) return fail('Das ist schon dein Heimatflughafen.'); if (stationLvl(S, c) < 2) return fail('Dafür brauchst du dort mindestens eine Station mit Lounge.');
+    if (S.cash < 5e6) return fail('Der Umzug kostet 5 Mio. $.'); S.cash -= 5e6; S.today.admin += 5e6; S.hub = c; news(S, `Neuer Heimatflughafen: ${ap(c).city}. Neue Flugzeuge werden ab jetzt hierher geliefert.`, 'good'); return { ok: true };
+  }
+  // Entscheidungen mit zwei Antworten; nur die Kennung wird gespeichert
+  const DECISIONS = [
+    { id: 'kampagne', text: S => `Ein Reiseveranstalter bietet eine gemeinsame Kampagne in ${ap(S.hub).city} an: 10 Tage lang 25 % mehr Nachfrage für 2 Mio. $.`, a: ['Mitmachen (2 Mio. $)', S => { if (S.cash < 2e6) return 'Dafür fehlt das Geld.'; book(S, 'marketing', 2e6); S.events.push({ kind: 'boom', ap: S.hub, f: 1.25, until: S.t + 10 * DAY, name: 'Kampagne' }); return 'Die Kampagne läuft.'; }], b: ['Ablehnen', () => 'Du lehnst ab.'] },
+    { id: 'lohn', text: () => 'Die Gewerkschaft fordert 5 % mehr Lohn für alle Crews.', a: ['Zustimmen', S => { S.wage = Math.round((S.wage + 0.05) * 100) / 100; S.morale = Math.min(100, S.morale + 10); return 'Die Crews freuen sich.'; }], b: ['Ablehnen', S => { S.morale -= 12; return 'Die Stimmung sinkt deutlich.'; }] },
+    { id: 'doku', text: () => 'Ein Fernsehsender will eine Dokumentation über deine Airline drehen und auch hinter die Kulissen schauen.', a: ['Zulassen', S => { const good = S.punct > 0.8 && S.morale > 55; S.rep = clamp(S.rep + (good ? 5 : -5), 0, 100); return good ? 'Die Doku zeigt eine pünktliche Airline mit zufriedenen Crews: Ruf +5.' : 'Die Doku zeigt Verspätungen und genervte Crews: Ruf −5.'; }], b: ['Ablehnen', () => 'Kein Kamerateam an Bord.'] },
+    { id: 'umwelt', text: () => 'Umweltschützer demonstrieren vor deiner Zentrale und fordern mindestens 10 % nachhaltigen Treibstoff.', a: ['Zusagen', S => { S.saf = Math.max(S.saf, 0.1); S.rep = Math.min(100, S.rep + 5); return 'Die Presse lobt dich: Ruf +5. Der Treibstoff wird teurer.'; }], b: ['Aussitzen', S => { S.rep = Math.max(0, S.rep - 3); return 'Die Proteste gehen weiter: Ruf −3.'; }] },
+    { id: 'sponsor', text: () => 'Ein Fußballverein sucht einen Trikotsponsor: 3 Mio. $ für 60 Tage Werbewirkung.', a: ['Sponsern (3 Mio. $)', S => { if (S.cash < 3e6) return 'Dafür fehlt das Geld.'; book(S, 'marketing', 3e6); S.campaign = Math.max(S.campaign, S.t) + 60 * DAY; return 'Dein Logo läuft jetzt über den Rasen.'; }], b: ['Ablehnen', () => 'Kein Sponsoring.'] },
+    { id: 'slots', text: S => `Die Luftfahrtbehörde bietet dir 20 Slots in ${ap(S.hub).city} für 3 Mio. $ an.`, a: ['Kaufen (3 Mio. $)', S => { if (S.cash < 3e6) return 'Dafür fehlt das Geld.'; S.cash -= 3e6; S.today.admin += 3e6; S.slots[S.hub] = (S.slots[S.hub] || 0) + 20; return '20 weitere Slots gehören dir.'; }], b: ['Ablehnen', () => 'Die Slots gehen an die Konkurrenz.'] },
+    { id: 'haendler', text: () => 'Ein Flugzeughändler muss schnell verkaufen und bietet seine Maschinen 30 % günstiger an.', a: ['Angebote ansehen', S => { refreshUsed(S); for (const u of S.used) u.price = Math.round(u.price * 0.7 / 1e5) * 1e5; return 'Die Schnäppchen stehen unter „Kaufen“ bei Gebraucht.'; }], b: ['Kein Interesse', () => 'Du verzichtest.'] },
+  ];
+  function decide(S, choice) {
+    const d = S.decision && DECISIONS.find(x => x.id === S.decision.id); if (!d) { S.decision = null; return fail('Keine Entscheidung offen.'); }
+    const msg = d[choice][1](S); S.decision = null; news(S, `Entscheidung: ${msg}`); return { ok: true, msg };
   }
   const worth = S => S.cash - S.loan + S.fleet.reduce((s, p) => s + valueOf(p), 0) + S.routes.length * 4e5;
   const fail = msg => ({ ok: false, msg });
@@ -420,7 +453,7 @@ const Sim = (() => {
   function advice(S) {
     const a = [], idle = S.fleet.filter(p => p.phase === 'idle');
     if (S.cash < 0) a.push({ kind: 'bad', text: `Konto im Minus, Insolvenz in ${30 - S.debtDays} Tagen`, view: 'finance' });
-    if (idle.length) a.push({ kind: 'warn', text: `${idle.length} Flugzeug${idle.length > 1 ? 'e stehen' : ' steht'} ohne Einsatz herum`, view: 'fleet', act: 'auto' });
+    if (idle.length) a.push({ kind: 'warn', text: `${idle.length} Flugzeug${idle.length > 1 ? 'e stehen' : ' steht'} ohne Einsatz herum: einsetzen oder verchartern`, view: 'fleet', act: 'auto' });
     const bad = S.routes.filter(r => r.hist.length >= 3 && r.hist.slice(-3).every(v => v < 0) && S.fleet.some(p => p.route === r.id));
     for (const r of bad.slice(0, 2)) a.push({ kind: 'warn', text: `${r.a} – ${r.b} verliert seit 3 Tagen Geld`, route: r.id });
     const empty = S.routes.filter(r => !S.fleet.some(p => p.route === r.id)); if (empty.length) a.push({ kind: 'warn', text: `${empty.length} Strecke${empty.length > 1 ? 'n' : ''} ohne Flugzeug`, route: empty[0].id });
@@ -462,6 +495,7 @@ const Sim = (() => {
     { id: 'ally', text: 'Gewinne einen Partner', cash: 3e6, val: S => S.partners.length, max: 1 },
     { id: 'fleet50', text: 'Betreibe 50 Flugzeuge', cash: 2e7, val: S => S.fleet.length, max: 50 },
     { id: 'take', text: 'Übernimm eine andere Airline', cash: 2.5e7, val: S => S.taken, max: 1 },
+    { id: 'year', text: 'Werde Airline des Jahres', cash: 1e7, val: S => S.awards, max: 1 },
     { id: 'first', text: 'Werde die wertvollste Airline der Welt', cash: 2.5e7, val: S => S.rivals.every(r => r.value < worth(S)) ? 1 : 0, max: 1 },
   ];
   function checkGoals(S) {
@@ -522,12 +556,14 @@ const Sim = (() => {
         else { p.phase = 'turn'; p.t0 = p.t1; p.t1 += turnTime(S, ty(p), p.at); }
       }
       else if (p.phase === 'shop') { p.cond = Math.max(p.cond, 100 - p.age * 0.6); if (p.pend) { p.seats = p.pend; p.pend = null; } p.phase = p.route ? 'turn' : 'idle'; p.t0 = p.t1; p.t1 += 30; }
+      else if (p.phase === 'charter') { p.phase = p.route ? 'turn' : 'idle'; p.t0 = p.t1; p.t1 += 30; news(S, `${p.reg} ist aus dem Charter zurück.`); }
       else if (p.phase === 'turn') depart(S, p);
     }
   }
   function endOfDay(S) {
     if (S.today.flights) S.punct = S.punct * 0.9 + S.today.ontime / S.today.flights * 0.1;
-    for (const p of S.fleet) { if (p.leased && p.phase !== 'order') book(S, 'lease', leaseDay(ty(p))); p.age += 1 / 365; }
+    for (const p of S.fleet) { if (p.leased && p.phase !== 'order') book(S, 'lease', leaseDay(ty(p))); if (p.phase === 'charter') book(S, 'charter', charterRate(ty(p))); p.age += 1 / 365; }
+    if (S.shares) book(S, 'dividend', Math.max(0, dayProfit(S.today)) * S.shares);
     book(S, 'admin', 2500 + S.fleet.length * (900 + S.fleet.length * 45) + Object.values(S.stations).reduce((s, l) => s + [0, 900, 4500, 16000][l], 0));
     book(S, 'interest', S.loan * 0.07 / 365);
     for (const r of S.routes) { r.hist.push(Math.round(r.day)); if (r.hist.length > 30) r.hist.shift(); r.day = 0; }
@@ -546,6 +582,11 @@ const Sim = (() => {
     S.fuel = clamp(S.fuel + (0.78 - S.fuel) * 0.03 + (rng() - 0.5) * 0.03, 0.45, 1.6);
     S.events = S.events.filter(e => e.until > S.t);
     if (rng() < 0.13) randomEvent(S);
+    if (!S.decision && S.routes.length && rng() < 0.04) { const d = pick(DECISIONS.filter(x => x.id !== S.lastDecision)); S.decision = { id: d.id, text: d.text(S), a: d.a[0], b: d.b[0] }; S.lastDecision = d.id; }
+    if (S.t % DAY === 0 && date(S.t).getUTCMonth() === 0 && date(S.t).getUTCDate() === 1) { // Airline des Jahres
+      const top = [{ name: S.name, value: worth(S), me: 1 }, ...S.rivals].sort((a, b) => b.value - a.value)[0];
+      if (top.me) { S.awards++; book(S, 'bonus', 5e6); S.rep = Math.min(100, S.rep + 5); news(S, 'Airline des Jahres! Prämie 5 Mio. $ und Ruf +5.', 'goal'); } else news(S, `${top.name} ist Airline des Jahres.`);
+    }
     for (const r of S.rivals) {
       r.value *= 1 + (rng() - 0.38) * 0.006;
       if (S.routes.length > 4 && !S.partners.includes(r.name) && rng() < 0.006 && r.routes.length < 40) { // Angriff auf eine lukrative Strecke
@@ -596,7 +637,7 @@ const Sim = (() => {
   }
   return {
     DAY, MODES, GOALS, WX, INCOME, COSTS, setRng: f => { rng = f; }, clamp, date, ap, ty, dist, greatCircle, sun, sunAlt, fare, market, demand, rivalCount, wind, blockTime, turnTime, leaseDay, defaultSeats, makeSeats, canFly, estimate,
-    create, acquire, buyUsed, sell, assign, refit, refitCost, service, openRoute, closeRoute, routeCost, upgradeStation, campaign, campaignCost, borrow, creditLimit, worth, valueOf, weatherAt, step, dayProfit, progress, altitude, money, load, network, stationLvl, fuelPrice, cargoDemand, cargoRate, slotCap, slotsUsed, slotPrice, buySlots, noSlot, bestPrice, has, research, hedge, hedgePrice, jobText, acceptJob, partner, partnerCost, takeover, takeCost, suggest, autoAssign, advice, routePlan,
+    create, acquire, buyUsed, sell, assign, refit, refitCost, service, openRoute, closeRoute, routeCost, upgradeStation, campaign, campaignCost, borrow, creditLimit, worth, valueOf, weatherAt, step, dayProfit, progress, altitude, money, load, network, stationLvl, fuelPrice, cargoDemand, cargoRate, slotCap, slotsUsed, slotPrice, buySlots, noSlot, bestPrice, has, research, hedge, hedgePrice, jobText, acceptJob, partner, partnerCost, takeover, takeCost, suggest, autoAssign, advice, routePlan, charter, charterRate, trade, sharePrice, setHub, decide, DECISIONS,
   };
 })();
 if (typeof module !== 'undefined') module.exports = Sim;

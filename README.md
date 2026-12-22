@@ -18,6 +18,8 @@ Tasten: Leertaste Pause, `1`–`4` Tempo, `Esc` zurück zur Karte.
 - Tag und Nacht nach Sonnenstand, Jetstream, Stürme, Schnee, Nebel, Gewitter, Verspätungen
 - Wartung, Umbau, Leasing, Gebrauchtmarkt, Kredite, Werbung, nachhaltiger Treibstoff
 - Frachtflugzeuge, Slots je Flughafen, Aufträge mit Frist, Entwicklungsprojekte, Löhne und Stimmung, Kerosin zum Festpreis
+- Entscheidungen mit Folgen, Charter freier Flugzeuge, Aktienverkauf, Hub verlegen, Monatsbericht, Airline des Jahres, Sandkasten-Modus
+- Streckenfinder, automatischer Einsatz freier Flugzeuge und Hinweise auf Probleme direkt auf der Karte
 - Fünf Konkurrenten, die Partner werden oder übernommen werden können, dazu Ereignisse, Ziele und Rangliste
 
 Preise und Nachfrage sind für das Spiel ausbalanciert und keine echten Marktdaten.

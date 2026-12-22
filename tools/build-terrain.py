@@ -34,22 +34,22 @@ topo = blur(topo, 1)[..., 0]
 water = np.asarray(Image.open(img / 'earth-water.png').convert('L').resize((W, W // 2), Image.LANCZOS), dtype=np.float32) / 255
 if water[W // 4, 60] < .5: water = 1 - water            # Pazifik muss 1 sein
 land = (blur(water, 1) < .06).astype(np.float32)          # ohne Mischpixel an der Küste
-col = rgb ** .56
-grey = col.mean(2, keepdims=True); col = np.clip(grey + (col - grey) * 1.18, 0, 1)
-col = col * .84 + np.array([.93, .90, .76]) * .16
+col = rgb ** .78
+grey = col.mean(2, keepdims=True); col = np.clip(grey + (col - grey) * 1.35, 0, 1)
+col = np.clip(col * 1.12 - .02, 0, 1) * .93 + np.array([.96, .93, .80]) * .07
 for r in (2, 6, 20):                                     # Landfarbe über die Küste hinaus fortsetzen
     m = blur(land, r); fill = blur(col * land, r) / np.maximum(m, 1e-3); ok = (m > .02).astype(np.float32)
     col = col * land + (1 - land) * (fill * ok + col * (1 - ok)); land = np.maximum(land, ok)
 col = col * land + (1 - land) * np.array([.75, .72, .6])       # restlicher Ozean wird nie gezeigt
-gy, gx = np.gradient(topo); shade = np.clip(1 + (gx + gy) * 9.5, .58, 1.38)[..., None]
+gy, gx = np.gradient(topo); shade = np.clip(1 + (gx + gy) * 16, .45, 1.5)[..., None]
 out.mkdir(exist_ok=True)
 save = lambda a, n, q: Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8)).save(out / n, quality=q, optimize=True, progressive=True)
 save(mercator(col * shade, W), 'land.jpg', 80)
 
 # Meer: Tiefenstufen als weiche Farbtreppe
 S = 2048; H = round((Y1 - Y0) * S)
-sea = np.ones((H, S, 3), np.float32) * np.array([0x4a, 0x9f, 0xa8]) / 255
-steps = [('K_200', '35858f'), ('J_1000', '28717c'), ('I_2000', '20626e'), ('H_3000', '1a5562'), ('G_4000', '154a57'), ('F_5000', '113f4c'), ('E_6000', '0c3340')]
+sea = np.ones((H, S, 3), np.float32) * np.array([0x4d, 0x9d, 0xcf]) / 255   # Schelf
+steps = [('K_200', '3886bc'), ('J_1000', '2d76ab'), ('I_2000', '26699b'), ('H_3000', '215e8d'), ('G_4000', '1c5480'), ('F_5000', '184a72'), ('E_6000', '144064')]
 for name, hexc in steps:
     m = Image.new('L', (S, H), 0); d = ImageDraw.Draw(m)
     for f in json.load(open(ne / f'ne_10m_bathymetry_{name}.json'))['features']:
@@ -58,7 +58,7 @@ for name, hexc in steps:
             for i, ring in enumerate(poly):
                 p = [((x + 180) / 360 * S, (wy(max(-84, min(84, y))) - Y0) * S) for x, y, *_ in ring]
                 if len(p) > 2: d.polygon(p, fill=0 if i else 255)
-    a = blur(np.asarray(m, dtype=np.float32) / 255, 1); c = np.array([int(hexc[i:i + 2], 16) for i in (0, 2, 4)]) / 255
+    a = blur(np.asarray(m, dtype=np.float32) / 255, 1 if name == 'K_200' else 3); c = np.array([int(hexc[i:i + 2], 16) for i in (0, 2, 4)]) / 255
     sea = sea * (1 - a) + c * a
 save(sea, 'sea.jpg', 84)
 

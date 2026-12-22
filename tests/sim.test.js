@@ -102,3 +102,12 @@ test('Streckenfinder, Auto-Einsatz und Hinweise', () => {
   const m = Sim.autoAssign(S); assert.equal(m.length, 1); assert.equal(S.fleet[0].route, S.routes[0].id); assert.ok(!Sim.advice(S).some(a => a.act === 'auto'));
   const pl = Sim.routePlan(S, S.routes[0]); assert.ok(pl.rot > 1 && pl.cap > 0 && pl.next);
 });
+
+test('Charter, Aktien, Hub und Entscheidungen', () => {
+  const S = fresh(); const p = S.fleet[0]; p.phase = 'idle'; assert.ok(Sim.charter(S, p.id, 3).ok); assert.equal(Sim.sell(S, p.id).ok, false);
+  const c = S.cash; Sim.step(S, Sim.DAY - S.t % Sim.DAY + 1); assert.ok(S.days.at(-1).charter > 0); Sim.step(S, 4 * Sim.DAY); assert.equal(p.phase, 'idle');
+  assert.ok(Sim.trade(S, 0.3).ok); assert.equal(Sim.trade(S, 0.3).ok, false); assert.ok(Sim.trade(S, -0.3).ok); assert.equal(S.shares, 0);
+  assert.equal(Sim.setHub(S, 'MUC').ok, false); S.stations.MUC = 2; S.cash = 1e8; assert.ok(Sim.setHub(S, 'MUC').ok); assert.equal(S.hub, 'MUC');
+  S.decision = { id: 'lohn', text: 'x', a: 'a', b: 'b' }; const w = S.wage; assert.ok(Sim.decide(S, 'a').ok); assert.ok(S.wage > w); assert.equal(S.decision, null);
+  for (const d of Sim.DECISIONS) { S.decision = { id: d.id }; S.cash = 1e8; assert.ok(Sim.decide(S, 'a').ok, d.id); S.decision = { id: d.id }; assert.ok(Sim.decide(S, 'b').ok, d.id); }
+});

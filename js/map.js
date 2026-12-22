@@ -98,20 +98,20 @@ const FlightMap = (() => {
       const key = [cam.x, cam.y, cam.s, W, H].join(); if (key === bgKey) return; bgKey = key;
       const g = bctx; g.setTransform(dpr, 0, 0, dpr, 0, 0);
       const sea = g.createLinearGradient(0, sy(Y0), 0, sy(Y1));
-      sea.addColorStop(0, '#2b6a78'); sea.addColorStop(0.35, '#14535f'); sea.addColorStop(0.68, '#0f5f69'); sea.addColorStop(1, '#134a58');
+      sea.addColorStop(0, '#3a86b8'); sea.addColorStop(0.5, '#2a6f9f'); sea.addColorStop(1, '#2f78a8');
       g.fillStyle = sea; g.fillRect(0, 0, W, H); g.imageSmoothingQuality = 'high';
       if (tex.sea) for (const k of copies()) g.drawImage(tex.sea, sx(k), sy(Y0), cam.s + 0.6, (Y1 - Y0) * cam.s);
       if (tex.land && !land) { land = g.createPattern(tex.land, 'repeat-x'); land.setTransform(new DOMMatrix([U / tex.land.width, 0, 0, (Y1 - Y0) * U / tex.land.height, 0, Y0 * U])); }
       for (const k of [copies()[0] - 1, ...copies(), copies().at(-1) + 1]) {
         const s = cam.s / U; g.setTransform(dpr * s, 0, 0, dpr * s, dpr * sx(k), dpr * sy(0));
-        g.lineJoin = 'round'; g.strokeStyle = 'rgba(190,240,235,.13)'; for (const w of [14, 8, 4]) { g.lineWidth = w / s; g.stroke(landPath); }
+        g.lineJoin = 'round'; g.strokeStyle = 'rgba(214,240,255,.14)'; for (const w of [16, 9, 4]) { g.lineWidth = w / s; g.stroke(landPath); }
         const l = g.createLinearGradient(0, wy(82) * U, 0, wy(-56) * U), at = lat => (wy(lat) - wy(82)) / (wy(-56) - wy(82));
         [[82, '#f1f5f2'], [70, '#dfe8dd'], [62, '#a9c3a0'], [50, '#a3c08c'], [40, '#b9c78c'], [31, '#dccf9b'], [18, '#d8c78d'], [8, '#8fb87c'], [-8, '#86b377'], [-22, '#c9c288'], [-35, '#b3c487'], [-56, '#cfdccb']].forEach(([a, c]) => l.addColorStop(Sim.clamp(at(a), 0, 1), c));
         g.fillStyle = land || l; g.fill(landPath, 'evenodd');
-        g.strokeStyle = 'rgba(47,122,138,.75)'; g.lineWidth = Math.min(1.6, cam.s / 3500) / s; g.stroke(riverPath);
-        g.fillStyle = '#3f93a0'; g.fill(lakePath, 'evenodd');
-        g.strokeStyle = 'rgba(10,50,58,.6)'; g.lineWidth = 0.9 / s; g.stroke(landPath);
-        g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 2.2 / s; g.stroke(borderPath); g.strokeStyle = 'rgba(70,45,30,.55)'; g.lineWidth = 0.8 / s; g.stroke(borderPath);
+        g.strokeStyle = 'rgba(58,134,188,.8)'; g.lineWidth = Math.min(1.6, cam.s / 3500) / s; g.stroke(riverPath);
+        g.fillStyle = '#4a9ad0'; g.fill(lakePath, 'evenodd');
+        g.strokeStyle = 'rgba(18,54,80,.7)'; g.lineWidth = 1 / s; g.stroke(landPath);
+        g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 2 / s; g.stroke(borderPath); g.strokeStyle = 'rgba(60,40,30,.5)'; g.lineWidth = 0.8 / s; g.stroke(borderPath);
       }
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
